@@ -118,7 +118,7 @@ void GD::DInput::RenderFrame()
     ImGui::End();
 }
 
-void GD::DInput::Update()
+void GD::DInput::Update(double)
 {
 }
 
@@ -155,7 +155,8 @@ static BOOL CALLBACK EnumDeviceCallback(const DIDEVICEINSTANCEA* pDeviceInstance
 void GD::DInput::EnumerateDevices()
 {
     s_Devices.clear();
-    s_DirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumDeviceCallback, NULL, DIEDFL_ATTACHEDONLY);
+    if (s_DirectInput)
+        s_DirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumDeviceCallback, NULL, DIEDFL_ATTACHEDONLY);
 }
 
 void GD::DInput::Init()
@@ -189,6 +190,7 @@ void GD::DInput::Init()
 
 void GD::DInput::Shutdown()
 {
+    s_Devices.clear();
     if (s_DirectInput)
     {
         s_DirectInput->Release();

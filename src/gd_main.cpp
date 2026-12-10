@@ -3,25 +3,114 @@
 // PURPOSE:     Interface between the main loop and the individual modules.
 // COPYRIGHT:   Copyright 2025 Mark Jansen <mark.jansen@reactos.org>
 
+#include "gd_win32.h"
 #include "imgui.h"
 #include "gd_main.h"
 #include "gd_log.h"
 #include "modules/Notifications.h"
 #include "modules/gd_XInput.h"
 #include "modules/gd_DInput.h"
+#include "modules/gd_WinMM.h"
 #include "fonts/sourcecodepro.h"
 #include "fonts/cf_xbox_one.h"
+#include <stdlib.h>
+#include <string.h>
+
+struct Backend
+{
+    const char* name;
+    void (*Init)();
+    void (*Shutdown)();
+    void (*EnumerateDevices)();
+    void (*Update)(double time);
+    void (*RenderFrame)();
+    bool enabled;
+};
+
+#define GD_BACKEND(ns, name) { name, GD::ns::Init, GD::ns::Shutdown, GD::ns::EnumerateDevices, GD::ns::Update, GD::ns::RenderFrame, true }
+
+static Backend s_Backends[] = {
+    GD_BACKEND(XInput, "XInput"),
+    GD_BACKEND(DInput, "DInput"),
+    GD_BACKEND(WinMM, "WinMM"),
+};
+
+static void SetBackendEnabled(Backend& backend, bool enabled)
+{
+    if (backend.enabled == enabled)
+        return;
+    backend.enabled = enabled;
+    if (enabled)
+    {
+        backend.Init();
+        backend.EnumerateDevices();
+    }
+    else
+    {
+        backend.Shutdown();
+    }
+    GD_Log("%s backend %s\n", backend.name, enabled ? "enabled" : "disabled");
+}
+
+// --backends=xinput,dinput,winmm selects the initially enabled backends
+static void ParseCommandLine()
+{
+    const char prefix[] = "--backends=";
+    for (int i = 1; i < __argc; ++i)
+    {
+        if (_strnicmp(__argv[i], prefix, _countof(prefix) - 1))
+        {
+            GD_Log("Unknown argument: %s\n", __argv[i]);
+            continue;
+        }
+
+        for (auto& backend : s_Backends)
+            backend.enabled = false;
+
+        char list[256];
+        StringCchCopyA(list, _countof(list), __argv[i] + _countof(prefix) - 1);
+        char* context = nullptr;
+        for (char* tok = strtok_s(list, ",", &context); tok; tok = strtok_s(nullptr, ",", &context))
+        {
+            bool found = false;
+            for (auto& backend : s_Backends)
+            {
+                if (!_stricmp(tok, backend.name))
+                    backend.enabled = found = true;
+            }
+            if (!found)
+                GD_Log("Unknown backend: %s\n", tok);
+        }
+    }
+}
 
 void GD_Frame()
 {
     if (Notifications_DevicesChanged())
     {
-        GD::XInput::EnumerateDevices();
-        GD::DInput::EnumerateDevices();
+        for (auto& backend : s_Backends)
+            if (backend.enabled)
+                backend.EnumerateDevices();
     }
 
-    GD::XInput::Update(ImGui::GetTime());
-    GD::DInput::Update();
+    for (auto& backend : s_Backends)
+        if (backend.enabled)
+            backend.Update(ImGui::GetTime());
+
+    if (ImGui::BeginMainMenuBar())
+    {
+        if (ImGui::BeginMenu("Backends"))
+        {
+            for (auto& backend : s_Backends)
+            {
+                bool enabled = backend.enabled;
+                if (ImGui::MenuItem(backend.name, nullptr, &enabled))
+                    SetBackendEnabled(backend, enabled);
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndMainMenuBar();
+    }
 
 #if !defined(IMGUI_DISABLE_DEMO_WINDOWS)
     static bool show_demo_window = false;
@@ -40,22 +129,35 @@ void GD_Frame()
     auto split_height = viewport->WorkSize;
     split_height.y *= .6f;
 
+    int enabledCount = 0;
+    for (const auto& backend : s_Backends)
+        enabledCount += backend.enabled;
+
+    if (enabledCount)
     {
-        auto quarter_pos = pos;
-        auto quarter_size = split_height;
-        quarter_size.x /= 2;
+        auto panel_pos = pos;
+        auto panel_size = split_height;
+        panel_size.x = (float)(int)(split_height.x / enabledCount);
 
-        ImGui::SetNextWindowPos(quarter_pos, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(quarter_size, ImGuiCond_Always);
-        GD::XInput::RenderFrame();
-
-        quarter_pos.x += quarter_size.x;
-        quarter_size.x = viewport->WorkSize.x - quarter_size.x;
-        ImGui::SetNextWindowPos(quarter_pos, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(quarter_size, ImGuiCond_Always);
-        GD::DInput::RenderFrame();
+        int index = 0;
+        for (auto& backend : s_Backends)
+        {
+            if (!backend.enabled)
+                continue;
+            // Last panel takes the rounding remainder
+            if (++index == enabledCount)
+                panel_size.x = pos.x + split_height.x - panel_pos.x;
+            ImGui::SetNextWindowPos(panel_pos, ImGuiCond_Always);
+            ImGui::SetNextWindowSize(panel_size, ImGuiCond_Always);
+            backend.RenderFrame();
+            panel_pos.x += panel_size.x;
+        }
     }
-
+    else
+    {
+        // Nothing to show on top, give the log the whole area
+        split_height.y = 0;
+    }
 
     pos.y += split_height.y;
     split_height.y = viewport->WorkSize.y - split_height.y;
@@ -69,15 +171,18 @@ void GD_Init()
     ImGuiIO& io = ImGui::GetIO();
     SC_AddFont(io.Fonts);
 
+    ParseCommandLine();
     Notifications_Init();
-    GD::XInput::Init();
-    GD::DInput::Init();
+    for (auto& backend : s_Backends)
+        if (backend.enabled)
+            backend.Init();
     CF_AddFont(io.Fonts);
 }
 
 void GD_Shutdown()
 {
-    GD::DInput::Shutdown();
-    GD::XInput::Shutdown();
+    for (int i = _countof(s_Backends) - 1; i >= 0; --i)
+        if (s_Backends[i].enabled)
+            s_Backends[i].Shutdown();
     Notifications_Shutdown();
 }

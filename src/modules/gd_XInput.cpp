@@ -828,4 +828,16 @@ void GD::XInput::Shutdown()
         FreeLibrary(s_XInputInstance);
         s_XInputInstance = nullptr;
     }
+    // Clear pointers into the freed dll so a disabled backend is inert and Init can run again
+    s_XInputGetStateEx = nullptr;
+    s_XInputGetCapabilities = nullptr;
+    s_XInputGetCapabilitiesEx = nullptr;
+    s_XInputGetBatteryInformation = nullptr;
+    s_XInputPowerOffController = nullptr;
+    s_XInputSetState = nullptr;
+    s_XInputEnable = nullptr;
+    s_fXInputIsEnabled = true;
+    s_LastBatteryUpdate = 0.0;
+    for (auto& device : s_XInputDevices)
+        device = {};
 }
