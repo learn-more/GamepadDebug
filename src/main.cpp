@@ -8,9 +8,12 @@
 
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
+#include "imgui_impl_opengl2.h"
 #include "imgui_impl_win32.h"
 #include "gd_win32.h"
 #include <d3d9.h>
+#include <GL/gl.h>
+#include <string.h>
 #include "gd_main.h"
 #include "gd_log.h"
 
@@ -24,10 +27,15 @@ static LPDIRECT3DDEVICE9        g_pd3dDevice = nullptr;
 static bool                     g_DeviceLost = false;
 static D3DPRESENT_PARAMETERS    g_d3dpp = {};
 static bool                     g_ResizingWindow = false;
+static HDC                      g_hDC = nullptr;
+static HGLRC                    g_hRC = nullptr;
+static char                     g_D3DError[96] = {};
 
 // Forward declarations of helper functions
 bool CreateDeviceD3D(HWND hWnd);
 void CleanupDeviceD3D();
+static bool CreateDeviceWGL(HWND hWnd);
+static void CleanupDeviceWGL(HWND hWnd);
 void ResetDevice();
 LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -35,6 +43,24 @@ static void DrawFrame()
 {
     // Our state
     static ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
+
+    if (g_hRC)
+    {
+        ImGui_ImplOpenGL2_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+
+        GD_Frame();
+
+        ImGui::Render();
+        ImGuiIO& io = ImGui::GetIO();
+        glViewport(0, 0, (int)io.DisplaySize.x, (int)io.DisplaySize.y);
+        glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w, clear_color.z * clear_color.w, clear_color.w);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
+        ::SwapBuffers(g_hDC);
+        return;
+    }
 
     // Handle lost D3D9 device
     if (g_DeviceLost)
@@ -89,12 +115,28 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     ::RegisterClassExW(&wc);
     HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"Gamepad Debug", WS_OVERLAPPEDWINDOW, 100, 100, 1280, 800, nullptr, nullptr, wc.hInstance, nullptr);
 
-    // Initialize Direct3D
-    if (!CreateDeviceD3D(hwnd))
+    // Initialize Direct3D, fall back to OpenGL (forced with --opengl)
+    bool forceOpenGL = false;
+    for (int i = 1; i < __argc; ++i)
+        forceOpenGL |= !_stricmp(__argv[i], "--opengl");
+
+    if (forceOpenGL)
+    {
+        StringCchCopyA(g_D3DError, _countof(g_D3DError), "skipped (--opengl)");
+    }
+    if (forceOpenGL || !CreateDeviceD3D(hwnd))
     {
         CleanupDeviceD3D();
-        ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return 1;
+        if (!CreateDeviceWGL(hwnd))
+        {
+            char msg[256];
+            StringCchPrintfA(msg, _countof(msg), "No usable renderer.\n\nDirect3D 9: %s\nOpenGL: device creation failed", g_D3DError);
+            ::MessageBoxA(hwnd, msg, "Gamepad Debug", MB_ICONERROR);
+            CleanupDeviceWGL(hwnd);
+            ::DestroyWindow(hwnd);
+            ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
+            return 1;
+        }
     }
 
     // Show the window
@@ -117,9 +159,16 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 
     // Setup Platform/Renderer backends
     ImGui_ImplWin32_Init(hwnd);
-    ImGui_ImplDX9_Init(g_pd3dDevice);
+    if (g_hRC)
+        ImGui_ImplOpenGL2_Init();
+    else
+        ImGui_ImplDX9_Init(g_pd3dDevice);
 
     GD_Init();
+    if (g_hRC)
+        GD_Log("Renderer: OpenGL 2 (%s, %s), Direct3D 9: %s\n", (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION), g_D3DError);
+    else
+        GD_Log("Renderer: Direct3D 9\n");
 
     // Load Fonts
     // - If no fonts are loaded, dear imgui will use the default font. You can also load multiple fonts and use ImGui::PushFont()/PopFont() to select them.
@@ -160,10 +209,14 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     GD_Shutdown();
 
     // Cleanup
-    ImGui_ImplDX9_Shutdown();
+    if (g_hRC)
+        ImGui_ImplOpenGL2_Shutdown();
+    else
+        ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
 
+    CleanupDeviceWGL(hwnd);
     CleanupDeviceD3D();
     ::DestroyWindow(hwnd);
     ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
@@ -176,7 +229,7 @@ bool CreateDeviceD3D(HWND hWnd)
 {
     if ((g_pD3D = Direct3DCreate9(D3D_SDK_VERSION)) == nullptr)
     {
-        ::MessageBoxW(hWnd, L"Direct3DCreate9 failed", L"Gamepad Debug", MB_ICONERROR);
+        StringCchCopyA(g_D3DError, _countof(g_D3DError), "Direct3DCreate9 failed");
         return false;
     }
 
@@ -192,9 +245,7 @@ bool CreateDeviceD3D(HWND hWnd)
     HRESULT hr = g_pD3D->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &g_d3dpp, &g_pd3dDevice);
     if (FAILED(hr))
     {
-        WCHAR msg[64];
-        StringCchPrintfW(msg, _countof(msg), L"IDirect3D9::CreateDevice failed: 0x%08X", hr);
-        ::MessageBoxW(hWnd, msg, L"Gamepad Debug", MB_ICONERROR);
+        StringCchPrintfA(g_D3DError, _countof(g_D3DError), "CreateDevice failed: 0x%08X", hr);
         return false;
     }
 
@@ -205,6 +256,44 @@ void CleanupDeviceD3D()
 {
     if (g_pd3dDevice) { g_pd3dDevice->Release(); g_pd3dDevice = nullptr; }
     if (g_pD3D) { g_pD3D->Release(); g_pD3D = nullptr; }
+}
+
+static bool CreateDeviceWGL(HWND hWnd)
+{
+    g_hDC = ::GetDC(hWnd);
+    PIXELFORMATDESCRIPTOR pfd = { sizeof(pfd), 1 };
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+
+    int format = ::ChoosePixelFormat(g_hDC, &pfd);
+    if (!format || !::SetPixelFormat(g_hDC, format, &pfd))
+        return false;
+    g_hRC = ::wglCreateContext(g_hDC);
+    if (!g_hRC)
+        return false;
+    if (!::wglMakeCurrent(g_hDC, g_hRC))
+    {
+        ::wglDeleteContext(g_hRC);
+        g_hRC = nullptr;
+        return false;
+    }
+    return true;
+}
+
+static void CleanupDeviceWGL(HWND hWnd)
+{
+    if (g_hRC)
+    {
+        ::wglMakeCurrent(nullptr, nullptr);
+        ::wglDeleteContext(g_hRC);
+        g_hRC = nullptr;
+    }
+    if (g_hDC)
+    {
+        ::ReleaseDC(hWnd, g_hDC);
+        g_hDC = nullptr;
+    }
 }
 
 void ResetDevice()
@@ -232,11 +321,14 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
     switch (msg)
     {
     case WM_SIZE:
-        if (g_pd3dDevice != nullptr && wParam != SIZE_MINIMIZED)
+        if ((g_pd3dDevice != nullptr || g_hRC != nullptr) && wParam != SIZE_MINIMIZED)
         {
-            g_d3dpp.BackBufferWidth = LOWORD(lParam);
-            g_d3dpp.BackBufferHeight = HIWORD(lParam);
-            ResetDevice();
+            if (g_pd3dDevice)
+            {
+                g_d3dpp.BackBufferWidth = LOWORD(lParam);
+                g_d3dpp.BackBufferHeight = HIWORD(lParam);
+                ResetDevice();
+            }
 
             // The user is resizing the window, which mains our main function will be blocked on DispatchMessage until the resizing is done
             // Because we want to re-draw everything while the user is dragging, we respond to move events

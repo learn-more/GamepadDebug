@@ -58,6 +58,9 @@ static void ParseCommandLine()
     const char prefix[] = "--backends=";
     for (int i = 1; i < __argc; ++i)
     {
+        // Handled by WinMain
+        if (!_stricmp(__argv[i], "--opengl"))
+            continue;
         if (_strnicmp(__argv[i], prefix, _countof(prefix) - 1))
         {
             GD_Log("Unknown argument: %s\n", __argv[i]);
