@@ -175,7 +175,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 bool CreateDeviceD3D(HWND hWnd)
 {
     if ((g_pD3D = Direct3DCreate9(D3D_SDK_VERSION)) == nullptr)
+    {
+        ::MessageBoxW(hWnd, L"Direct3DCreate9 failed", L"Gamepad Debug", MB_ICONERROR);
         return false;
+    }
 
     // Create the D3DDevice
     ZeroMemory(&g_d3dpp, sizeof(g_d3dpp));
@@ -186,8 +189,14 @@ bool CreateDeviceD3D(HWND hWnd)
     g_d3dpp.AutoDepthStencilFormat = D3DFMT_D16;
     g_d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_ONE;           // Present with vsync
     //g_d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;   // Present without vsync, maximum unthrottled framerate
-    if (g_pD3D->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &g_d3dpp, &g_pd3dDevice) < 0)
+    HRESULT hr = g_pD3D->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &g_d3dpp, &g_pd3dDevice);
+    if (FAILED(hr))
+    {
+        WCHAR msg[64];
+        StringCchPrintfW(msg, _countof(msg), L"IDirect3D9::CreateDevice failed: 0x%08X", hr);
+        ::MessageBoxW(hWnd, msg, L"Gamepad Debug", MB_ICONERROR);
         return false;
+    }
 
     return true;
 }
