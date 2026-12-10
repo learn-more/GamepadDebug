@@ -246,6 +246,7 @@ static usbid_t usb_devs[] = {
     { 0x054c, 0x05c4, "Sony Playstation DualShock 4", PTYPE_PS4 },
     { 0x10D7, 0xB012, "QGOO Bluetooth Dongle 5.3", PTYPE_BT },
     { 0x0a5c, 0x2148, "IOGEAR GBU421", PTYPE_BT },
+    { 0x2dc8, 0x3106, "8BitDo Ultimate Wireless Controller", XTYPE_XBOX360 }
 
 };
 
@@ -306,7 +307,7 @@ static void ProgressBarEx(float fraction, const ImVec2& size_arg, const char* ov
     }
 }
 
-const char* analog_glyph(SHORT sThumbX, SHORT sThumbY, float deadzone)
+static const char* analog_glyph(SHORT sThumbX, SHORT sThumbY, float deadzone)
 {
 #ifndef M_PI
 #define M_PI       3.14159265358979323846
@@ -407,7 +408,7 @@ void GD::XInput::RenderFrame()
                 if (device.connected && device.Capabilities.Capabilities.Flags)
                 {
                     ImGui::SameLine();
-                    ImGui::TextDisabled("(f)");
+                    ImGui::TextDisabled("(?)");
                     if (ImGui::BeginItemTooltip())
                     {
                         WORD Flags = device.Capabilities.Capabilities.Flags;
@@ -696,6 +697,7 @@ void GD::XInput::EnumerateDevices()
                 s_XInputDevices[i].Gamepad = {};
                 s_XInputDevices[i].dwPacketNumber = 0;
                 s_XInputDevices[i].BatteryInfo = {};
+                s_LastBatteryUpdate = 0.0;
             }
             else
             {
