@@ -30,6 +30,7 @@ static bool                     g_ResizingWindow = false;
 static HDC                      g_hDC = nullptr;
 static HGLRC                    g_hRC = nullptr;
 static char                     g_D3DError[96] = {};
+static bool                     g_PaintPresent = false;     // set once ImGui is ready to render from WM_PAINT
 
 // Forward declarations of helper functions
 bool CreateDeviceD3D(HWND hWnd);
@@ -203,8 +204,19 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
         if (done)
             break;
 
-        DrawFrame();
+        if (g_hRC)
+        {
+            // Present from WM_PAINT: ReactOS drops GL frames of maximized windows drawn outside BeginPaint/EndPaint
+            g_PaintPresent = true;
+            ::InvalidateRect(hwnd, nullptr, FALSE);
+            ::UpdateWindow(hwnd);
+        }
+        else
+        {
+            DrawFrame();
+        }
     }
+    g_PaintPresent = false;
 
     GD_Shutdown();
 
@@ -336,6 +348,16 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 DrawFrame();
         }
         return 0;
+    case WM_PAINT:
+        if (g_PaintPresent)
+        {
+            PAINTSTRUCT ps;
+            ::BeginPaint(hWnd, &ps);
+            DrawFrame();
+            ::EndPaint(hWnd, &ps);
+            return 0;
+        }
+        break;
     case WM_SYSCOMMAND:
         if ((wParam & 0xfff0) == SC_KEYMENU) // Disable ALT application menu
             return 0;
