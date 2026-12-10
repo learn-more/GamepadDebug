@@ -1,0 +1,74 @@
+name: Release
+
+# Pushing a v* tag builds both platforms and leaves a draft release, published by hand.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # One job instead of a matrix: each job would need its own SimplySign login.
+    runs-on: windows-latest
+    steps:
+      # Full history for release-notes.ps1.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Build
+        run: |
+          vendor\premake5\premake5.exe vs2022
+          vendor\premake5\premake5.exe build --platform=All --configuration=Release
+
+      - name: Stage release assets
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          foreach ($p in @{ Win32 = 'x86'; Win64 = 'x64' }.GetEnumerator()) {
+            Copy-Item build\bin\$($p.Key)\Release\GamepadDebug.exe dist\GamepadDebug-$($p.Value).exe
+            Copy-Item build\bin\$($p.Key)\Release\GamepadDebug.pdb dist\GamepadDebug-$($p.Value).pdb
+          }
+          Get-ChildItem dist
+
+      # Opt-in, see .github/SIGNING.md. Without the settings the release is built unsigned and says so.
+      # description: because there is no version resource to take a FileDescription from.
+      - name: Sign release binaries
+        uses: learn-more/certum-signing@v1
+        with:
+          path: |
+            dist/GamepadDebug-x86.exe
+            dist/GamepadDebug-x64.exe
+          description: Gamepad Debug
+          notes-path: release-notes.md
+          otp-uri: ${{ secrets.CERTUM_OTP_URI }}
+          username: ${{ secrets.CERTUM_USERNAME }}
+          certificate-sha1: ${{ vars.CERTUM_CERTIFICATE_SHA1 }}
+          timestamp-server: ${{ vars.CERTUM_TIMESTAMP_SERVER }}
+          intermediate-url: ${{ vars.CERTUM_INTERMEDIATE_URL }}
+
+      - name: Build release notes
+        run: .\.github\scripts\release-notes.ps1 -Tag '${{ github.ref_name }}' -NotesPath release-notes.md
+
+      # After signing, which rewrites the executables.
+      - name: Hash release assets
+        run: |
+          "# GamepadDebug ${{ github.ref_name }} - $env:SIGNING_SUMMARY" | Set-Content dist\SHA256SUMS.txt -Encoding ASCII
+          Get-ChildItem dist\* -File -Exclude SHA256SUMS.txt |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
+            Add-Content dist\SHA256SUMS.txt -Encoding ASCII
+          Get-Content dist\SHA256SUMS.txt
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $ghArgs = @($tag, '--draft', '--verify-tag', '--title', $tag, '--notes-file', 'release-notes.md')
+          if ($tag -match '^v\d+\.\d+\.\d+-') { $ghArgs += '--prerelease' }
+          $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
+          gh release create @ghArgs @assets
