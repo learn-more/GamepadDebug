@@ -8,6 +8,7 @@
 #include "gd_win32.h"
 #include "gd_log.h"
 #include "modules/gd_DInput.h"
+#include "modules/gd_XInput.h"
 #include "imgui.h"
 #include "objbase.h"
 #include <dinput.h>
@@ -17,6 +18,8 @@
 struct DIDevice
 {
     std::string TypeName;
+    std::string ProductName;
+    std::string KnownName;
     std::string TypeDesc;
 
     std::string InstanceGuid;
@@ -106,6 +109,8 @@ void GD::DInput::RenderFrame()
     for (const auto& device : s_Devices)
     {
         ImGui::Text("Device: %s", device.TypeName.c_str());
+        ImGui::Text("Product name: %s", device.ProductName.c_str());
+        ImGui::Text("Known as: %s", device.KnownName.c_str());
         ImGui::Text("Type: %s", device.TypeDesc.c_str());
 
         ImGui::Text("Instance: %s", device.InstanceGuid.c_str());
@@ -144,7 +149,13 @@ static BOOL CALLBACK EnumDeviceCallback(const DIDEVICEINSTANCEA* pDeviceInstance
     s_Devices.push_back({});
     auto& dev = s_Devices.back();
     dev.TypeName = pDeviceInstance->tszInstanceName;
-    dev.TypeDesc = devTypeToStr(pDeviceInstance->dwDevType);
+    dev.ProductName = pDeviceInstance->tszProductName;
+    // HID product GUIDs carry the VID in the low and the PID in the high word of Data1
+    DWORD vidpid = pDeviceInstance->guidProduct.Data1;
+    dev.KnownName = GetDeviceType(LOWORD(vidpid), HIWORD(vidpid));
+    char raw[16];
+    StringCchPrintfA(raw, _countof(raw), " [0x%08lX]", pDeviceInstance->dwDevType);
+    dev.TypeDesc = devTypeToStr(pDeviceInstance->dwDevType) + raw;
 
     dev.InstanceGuid = FormatGuid(pDeviceInstance->guidInstance);
     dev.ProductGuid = FormatGuid(pDeviceInstance->guidProduct);

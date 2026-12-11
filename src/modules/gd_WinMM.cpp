@@ -6,6 +6,7 @@
 #include "gd_win32.h"
 #include "gd_log.h"
 #include "modules/gd_WinMM.h"
+#include "modules/gd_XInput.h"
 #include "imgui.h"
 #include <mmsystem.h>
 #include <vector>
@@ -45,7 +46,8 @@ void GD::WinMM::RenderFrame()
         const auto& c = dev.caps;
         const auto& j = dev.info;
         ImGui::PushID(dev.id);
-        ImGui::Text("Joystick %u: %s", dev.id, c.szPname);
+        ImGui::Text("Joystick %u: %s", dev.id, GetDeviceType(c.wMid, c.wPid).c_str());
+        ImGui::Text("Name: %s", c.szPname);
         ImGui::Text("VID/PID: %04X:%04X  Axes: %u  Buttons: %u", c.wMid, c.wPid, c.wNumAxes, c.wNumButtons);
         ImGui::Text("Driver: %s", c.szOEMVxD);
 

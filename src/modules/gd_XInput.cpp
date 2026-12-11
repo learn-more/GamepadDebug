@@ -131,7 +131,10 @@ enum xtype_t
     XTYPE_XBOXONE = 4,
     PTYPE_PS3 = 5,
     PTYPE_PS4 = 6,
-    PTYPE_BT = 7
+    PTYPE_BT = 7,
+    PTYPE_PS5 = 8,
+    NTYPE_SWITCH = 9,
+    VTYPE_STEAM = 10
 };
 
 static usbid_t usb_devs[] = {
@@ -250,9 +253,18 @@ static usbid_t usb_devs[] = {
 
 };
 
+#include "modules/sdl_controller_list.h"
+
 string GetDeviceType(uint16_t vendorId, uint16_t productId)
 {
     for (const auto& dev : usb_devs)
+    {
+        if (dev.vendorId == vendorId && dev.productId == productId)
+        {
+            return dev.desc;
+        }
+    }
+    for (const auto& dev : sdl_devs)
     {
         if (dev.vendorId == vendorId && dev.productId == productId)
         {
