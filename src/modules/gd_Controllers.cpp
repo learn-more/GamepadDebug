@@ -249,6 +249,8 @@ static PadState ApplyMapping(const Mapping& m, const RawInput& raw)
 
 namespace
 {
+    void SignedBar(float value, float range, const char* fmt, float width);
+
     const ImU32 kBodyFill = IM_COL32(28, 42, 61, 255);
     const ImU32 kBodyLine = IM_COL32(58, 80, 112, 255);
     const ImU32 kBtnFill = IM_COL32(20, 23, 28, 255);
@@ -546,8 +548,10 @@ namespace
         char buf[32];
         for (size_t i = 2; i < raw.axes.size(); ++i)
         {
-            sprintf_s(buf, "Axis %u: %+.2f", (UINT)i, raw.axes[i]);
-            ImGui::ProgressBar((raw.axes[i] + 1.f) / 2.f, ImVec2(-FLT_MIN, 0), buf);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Axis %u", (UINT)i);
+            ImGui::SameLine();
+            SignedBar(raw.axes[i], 1.f, "%+.2f", ImGui::GetContentRegionAvail().x);
         }
 
         float cell = ImGui::GetFrameHeight() * 1.4f;
@@ -753,10 +757,15 @@ float GD::Controllers::RenderFrame(std::vector<PadSource>& sources, float maxHei
             cards.push_back({ key, occurrence });
             card = &cards.back();
             std::string known = GetDeviceType(src.vid, src.pid);
-            card->name = known != "Unknown Device" ? known : mapping ? mapping->name : src.label;
+            card->name = known != "Unknown Device" ? known : mapping ? mapping->name : "";
         }
+        if (card->name.empty())
+            card->name = src.name;
         card->sources.push_back(&src);
     }
+    for (auto& c : cards)
+        if (c.name.empty())
+            c.name = "Unknown Device";
 
     ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBgActive));
     // No scrollbar: its width would change the layout, which changes the height, which toggles the scrollbar

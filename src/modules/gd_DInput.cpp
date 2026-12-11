@@ -153,6 +153,7 @@ void GD::DInput::CollectPads(std::vector<GD::PadSource>& out)
         GD::PadSource src;
         src.backend = "DInput";
         src.label = "DInput";
+        src.name = dev.ProductName;
         src.vid = dev.Vid;
         src.pid = dev.Pid;
         for (DWORD ofs : dev.Axes)

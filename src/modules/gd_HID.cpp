@@ -36,6 +36,7 @@ struct HIDValue
 struct HIDDevice
 {
     std::string Path;
+    std::string Name;
     uint16_t Vid = 0, Pid = 0;
     bool DualSense = false;
     bool Generic = false;                   // not a PlayStation pad: decoded through the HID parser
@@ -377,6 +378,13 @@ static void Open(const char* path)
     if (dev->Generic)
         ReadDescriptor(*dev, caps);
     dev->Path = path;
+    wchar_t name[127] = {};
+    if (HidD_GetProductString(h, name, sizeof(name) - sizeof(wchar_t)))
+    {
+        char utf8[384];
+        if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, sizeof(utf8), nullptr, nullptr))
+            dev->Name = utf8;
+    }
     dev->Vid = attr.VendorID;
     dev->Pid = attr.ProductID;
     dev->DualSense = IsDualSense(attr.ProductID);
@@ -559,6 +567,7 @@ void GD::HID::CollectPads(std::vector<GD::PadSource>& out)
         GD::PadSource src;
         src.backend = "HID";
         src.label = "HID";
+        src.name = dev.Name;
         src.vid = dev.Vid;
         src.pid = dev.Pid;
         src.connected = dev.Handle != INVALID_HANDLE_VALUE;

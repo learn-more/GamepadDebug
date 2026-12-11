@@ -67,6 +67,7 @@ namespace GD
     {
         const char* backend = "";
         std::string label;              // "XUser 0", "WinMM #1"
+        std::string name;               // product name the device reports, if any
         uint16_t vid = 0, pid = 0;
         bool connected = true;
         bool hasPad = false;            // pad is valid (native, or mapped from raw)
