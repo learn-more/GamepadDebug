@@ -13,5 +13,7 @@
 #define CF_PS_SHARE "r"
 #define CF_PS_L1 "["
 #define CF_PS_R1 "]"
+#define CF_PS_L2 "{"
+#define CF_PS_R2 "}"
 
 void CF_AddFontPS4(struct ImFontAtlas* atlas);

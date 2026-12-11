@@ -374,15 +374,16 @@ namespace
             Label(c, x + w / 2, y + h / 2, label, TextCol(st), 0.5f, h * 0.9f);
     }
 
-    void TriggerBar(const Canvas& c, float x, float y, float w, float h, float value, const char* label, bool labelLeft, bool na)
+    void TriggerBar(const Canvas& c, float x, float y, float w, float h, float value, int fontIndex, const char* glyph, bool labelLeft, bool na)
     {
         float rounding = h / 2 * c.s;
         c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), na ? kBodyFill : kBtnFill, rounding);
         if (value > 0.f && !na)
             c.dl->AddRectFilled(c.p(x, y), c.p(x + w * ImMin(value, 1.f), y + h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), rounding);
         c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), na ? kNA : kBodyLine, rounding);
-        if (c.s > 0.5f)
-            Label(c, labelLeft ? x - 6 : x + w + 6, y + h / 2, label, na ? kNA : kDim, labelLeft ? 1.f : 0.f, 13.f);
+        // Lit past XInput's trigger threshold
+        int st = na ? 2 : value > 30.f / 255.f ? 1 : 0;
+        FontShape(c, fontIndex, labelLeft ? x - 12 : x + w + 12, y + h / 2, 15, st, glyph);
     }
 
     // pts: start point, then (control, control, end) triples; narrow squeezes x towards the centre
@@ -447,8 +448,8 @@ namespace
 
     void DrawXbox(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 100, 4, 56, 9, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 244, 4, 56, 9, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
+        TriggerBar(c, 100, 4, 56, 9, pad.axes[PA_LeftTrigger], 1, CF_XBOX_LEFT_TRIGGER, true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 244, 4, 56, 9, pad.axes[PA_RightTrigger], 1, CF_XBOX_RIGHT_TRIGGER, false, !pad.hasAxis(PA_RightTrigger));
         FontShape(c, 1, 128, 24, 18, pad.state(PB_LeftShoulder), CF_XBOX_LEFT_SHOULDER);
         FontShape(c, 1, 272, 24, 18, pad.state(PB_RightShoulder), CF_XBOX_RIGHT_SHOULDER);
         Body(c, kXboxBody, IM_ARRAYSIZE(kXboxBody), 0.75f);
@@ -470,8 +471,8 @@ namespace
 
     void DrawPlayStation(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 92, 4, 56, 9, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 252, 4, 56, 9, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
+        TriggerBar(c, 92, 4, 56, 9, pad.axes[PA_LeftTrigger], 2, CF_PS_L2, true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 252, 4, 56, 9, pad.axes[PA_RightTrigger], 2, CF_PS_R2, false, !pad.hasAxis(PA_RightTrigger));
         FontShape(c, 2, 120, 27, 18, pad.state(PB_LeftShoulder), CF_PS_L1);
         FontShape(c, 2, 280, 27, 18, pad.state(PB_RightShoulder), CF_PS_R1);
         Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody), 0.8f);

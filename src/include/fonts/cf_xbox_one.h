@@ -24,6 +24,8 @@
 
 #define CF_XBOX_LEFT_SHOULDER "["
 #define CF_XBOX_RIGHT_SHOULDER "]"
+#define CF_XBOX_LEFT_TRIGGER "{"
+#define CF_XBOX_RIGHT_TRIGGER "}"
 
 #define CF_XBOX_A "a"
 #define CF_XBOX_B "b"
