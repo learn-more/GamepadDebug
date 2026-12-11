@@ -9,6 +9,7 @@
 #include "modules/gd_XInput.h"
 #include "imgui.h"
 #include <mmsystem.h>
+#include <string>
 #include <vector>
 
 struct WinMMDevice
@@ -91,6 +92,39 @@ void GD::WinMM::RenderFrame()
     }
 
     ImGui::End();
+}
+
+void GD::WinMM::CollectPads(std::vector<GD::PadSource>& out)
+{
+    for (const auto& dev : s_Devices)
+    {
+        const auto& c = dev.caps;
+        const auto& j = dev.info;
+        GD::PadSource src;
+        src.backend = "WinMM";
+        src.label = "WinMM #" + std::to_string(dev.id);
+        src.vid = c.wMid;
+        src.pid = c.wPid;
+
+        // ponytail: R is the last DirectInput axis (Rz, or Ry without Rz), U/V the ones before it; holds for Xbox and DS4 pads
+        auto axis = [&](DWORD v, UINT min, UINT max) { src.raw.axes.push_back(normalize(v, min, max) * 2.f - 1.f); };
+        axis(j.dwXpos, c.wXmin, c.wXmax);
+        axis(j.dwYpos, c.wYmin, c.wYmax);
+        if (c.wCaps & JOYCAPS_HASZ)
+            axis(j.dwZpos, c.wZmin, c.wZmax);
+        if (c.wCaps & JOYCAPS_HASU)
+            axis(j.dwUpos, c.wUmin, c.wUmax);
+        if (c.wCaps & JOYCAPS_HASV)
+            axis(j.dwVpos, c.wVmin, c.wVmax);
+        if (c.wCaps & JOYCAPS_HASR)
+            axis(j.dwRpos, c.wRmin, c.wRmax);
+
+        for (UINT b = 0; b < c.wNumButtons && b < 32; ++b)
+            src.raw.buttons.push_back((j.dwButtons >> b) & 1);
+        if (c.wCaps & JOYCAPS_HASPOV)
+            src.raw.hats.push_back(GD::PovToHat(j.dwPOV));
+        out.push_back(std::move(src));
+    }
 }
 
 static void Scan(bool hotplug)

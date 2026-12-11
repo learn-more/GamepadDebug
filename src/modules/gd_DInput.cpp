@@ -13,6 +13,7 @@
 #include "objbase.h"
 #include <dinput.h>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 struct DIDevice
@@ -24,6 +25,13 @@ struct DIDevice
 
     std::string InstanceGuid;
     std::string ProductGuid;
+
+    uint16_t Vid = 0, Pid = 0;
+    IDirectInputDevice8A* Device = nullptr;
+    std::vector<DWORD> Axes;    // DIJOYSTATE2 offsets, in SDL order
+    DWORD NumButtons = 0;
+    DWORD NumPOVs = 0;
+    DIJOYSTATE2 State{};
 };
 
 static bool s_CoInitialized = false;
@@ -125,6 +133,82 @@ void GD::DInput::RenderFrame()
 
 void GD::DInput::Update(double)
 {
+    for (auto& dev : s_Devices)
+    {
+        if (!dev.Device)
+            continue;
+        dev.Device->Poll();
+        HRESULT hr = dev.Device->GetDeviceState(sizeof(dev.State), &dev.State);
+        if (hr == DIERR_INPUTLOST || hr == DIERR_NOTACQUIRED)
+            dev.Device->Acquire();
+    }
+}
+
+void GD::DInput::CollectPads(std::vector<GD::PadSource>& out)
+{
+    for (const auto& dev : s_Devices)
+    {
+        if (!dev.Device)
+            continue;
+        GD::PadSource src;
+        src.backend = "DInput";
+        src.label = "DInput";
+        src.vid = dev.Vid;
+        src.pid = dev.Pid;
+        for (DWORD ofs : dev.Axes)
+        {
+            LONG v = *(const LONG*)((const BYTE*)&dev.State + ofs);
+            src.raw.axes.push_back(v < 0 ? v / 32768.f : v / 32767.f);
+        }
+        for (DWORD b = 0; b < dev.NumButtons; ++b)
+            src.raw.buttons.push_back(dev.State.rgbButtons[b] >> 7);
+        for (DWORD h = 0; h < dev.NumPOVs; ++h)
+            src.raw.hats.push_back(GD::PovToHat(LOWORD(dev.State.rgdwPOV[h]) == 0xFFFF ? 0xFFFFFFFF : dev.State.rgdwPOV[h]));
+        out.push_back(std::move(src));
+    }
+}
+
+static void OpenDevice(DIDevice& dev, const GUID& instance)
+{
+    if (FAILED(s_DirectInput->CreateDevice(instance, &dev.Device, NULL)))
+        return;
+    if (FAILED(dev.Device->SetDataFormat(&c_dfDIJoystick2)))
+    {
+        dev.Device->Release();
+        dev.Device = nullptr;
+        return;
+    }
+    dev.Device->SetCooperativeLevel((HWND)ImGui::GetMainViewport()->PlatformHandleRaw, DISCL_BACKGROUND | DISCL_NONEXCLUSIVE);
+
+    // SDL orders axes by data offset, so mapping indices count only the axes present
+    static const DWORD offsets[] = { DIJOFS_X, DIJOFS_Y, DIJOFS_Z, DIJOFS_RX, DIJOFS_RY, DIJOFS_RZ, DIJOFS_SLIDER(0), DIJOFS_SLIDER(1) };
+    for (DWORD ofs : offsets)
+    {
+        DIDEVICEOBJECTINSTANCEA obj{ sizeof(obj) };
+        if (FAILED(dev.Device->GetObjectInfo(&obj, ofs, DIPH_BYOFFSET)))
+            continue;
+        DIPROPRANGE range{ { sizeof(range), sizeof(DIPROPHEADER), ofs, DIPH_BYOFFSET }, -32768, 32767 };
+        dev.Device->SetProperty(DIPROP_RANGE, &range.diph);
+        dev.Axes.push_back(ofs);
+    }
+    DIDEVCAPS caps{ sizeof(caps) };
+    if (SUCCEEDED(dev.Device->GetCapabilities(&caps)))
+    {
+        dev.NumButtons = std::min<DWORD>(caps.dwButtons, _countof(dev.State.rgbButtons));
+        dev.NumPOVs = std::min<DWORD>(caps.dwPOVs, _countof(dev.State.rgdwPOV));
+    }
+    dev.Device->Acquire();
+}
+
+static void CloseDevices()
+{
+    for (auto& dev : s_Devices)
+        if (dev.Device)
+        {
+            dev.Device->Unacquire();
+            dev.Device->Release();
+        }
+    s_Devices.clear();
 }
 
 
@@ -152,20 +236,23 @@ static BOOL CALLBACK EnumDeviceCallback(const DIDEVICEINSTANCEA* pDeviceInstance
     dev.ProductName = pDeviceInstance->tszProductName;
     // HID product GUIDs carry the VID in the low and the PID in the high word of Data1
     DWORD vidpid = pDeviceInstance->guidProduct.Data1;
-    dev.KnownName = GetDeviceType(LOWORD(vidpid), HIWORD(vidpid));
+    dev.Vid = LOWORD(vidpid);
+    dev.Pid = HIWORD(vidpid);
+    dev.KnownName = GetDeviceType(dev.Vid, dev.Pid);
     char raw[16];
     StringCchPrintfA(raw, _countof(raw), " [0x%08lX]", pDeviceInstance->dwDevType);
     dev.TypeDesc = devTypeToStr(pDeviceInstance->dwDevType) + raw;
 
     dev.InstanceGuid = FormatGuid(pDeviceInstance->guidInstance);
     dev.ProductGuid = FormatGuid(pDeviceInstance->guidProduct);
+    OpenDevice(dev, pDeviceInstance->guidInstance);
 
     return DIENUM_CONTINUE;
 }
 
 void GD::DInput::EnumerateDevices()
 {
-    s_Devices.clear();
+    CloseDevices();
     if (s_DirectInput)
         s_DirectInput->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumDeviceCallback, NULL, DIEDFL_ATTACHEDONLY);
 }
@@ -201,7 +288,7 @@ void GD::DInput::Init()
 
 void GD::DInput::Shutdown()
 {
-    s_Devices.clear();
+    CloseDevices();
     if (s_DirectInput)
     {
         s_DirectInput->Release();

@@ -274,6 +274,37 @@ string GetDeviceType(uint16_t vendorId, uint16_t productId)
     return "Unknown Device";
 }
 
+bool IsPlayStationDevice(uint16_t vendorId, uint16_t productId)
+{
+    auto isPS = [](uint16_t xtype) { return xtype == PTYPE_PS3 || xtype == PTYPE_PS4 || xtype == PTYPE_PS5; };
+    for (const auto& dev : usb_devs)
+        if (dev.vendorId == vendorId && dev.productId == productId)
+            return isPS(dev.xtype);
+    for (const auto& dev : sdl_devs)
+        if (dev.vendorId == vendorId && dev.productId == productId)
+            return isPS(dev.xtype);
+    return vendorId == 0x054c;
+}
+
+static string BatteryText(const XINPUT_BATTERY_INFORMATION& info)
+{
+    string text = BatteryTypeToString(info.BatteryType);
+    if (info.BatteryType != BATTERY_TYPE_UNKNOWN)
+    {
+        if (info.BatteryLevel == BATTERY_LEVEL_EMPTY)
+            text += ", Empty";
+        else if (info.BatteryLevel == BATTERY_LEVEL_LOW)
+            text += ", Low";
+        else if (info.BatteryLevel == BATTERY_LEVEL_MEDIUM)
+            text += ", Medium";
+        else if (info.BatteryLevel == BATTERY_LEVEL_FULL)
+            text += ", Full";
+        else
+            text += ", Unknown: " + std::to_string(info.BatteryLevel);
+    }
+    return text;
+}
+
 static void append_text_comma_if(bool show, string& output, const char* text)
 {
     if (show)
@@ -565,24 +596,7 @@ void GD::XInput::RenderFrame()
                 ImGui::TableNextColumn();
                 ImGui::Text("Battery");
                 ImGui::TableNextColumn();
-                {
-                    string text = BatteryTypeToString(device.BatteryInfo.BatteryType);
-                    if (device.BatteryInfo.BatteryType != BATTERY_TYPE_UNKNOWN)
-                    {
-                        if (device.BatteryInfo.BatteryLevel == BATTERY_LEVEL_EMPTY)
-                            text += ", Empty";
-                        else if (device.BatteryInfo.BatteryLevel == BATTERY_LEVEL_LOW)
-                            text += ", Low";
-                        else if (device.BatteryInfo.BatteryLevel == BATTERY_LEVEL_MEDIUM)
-                            text += ", Medium";
-                        else if (device.BatteryInfo.BatteryLevel == BATTERY_LEVEL_FULL)
-                            text += ", Full";
-                        else
-                            text += ", Unknown: " + std::to_string(device.BatteryInfo.BatteryLevel);
-                    }
-
-                    ImGui::TextWrapped(text.c_str());
-                }
+                ImGui::TextWrapped(BatteryText(device.BatteryInfo).c_str());
 
                 if (device.hasDeviceInfo())
                 {
@@ -674,6 +688,52 @@ void GD::XInput::Update(double time)
                 s_XInputDevices[i] = {};
             }
         }
+    }
+}
+
+void GD::XInput::CollectPads(std::vector<GD::PadSource>& out)
+{
+    static const struct { WORD bit; GD::PadButton button; } buttons[] = {
+        { XINPUT_GAMEPAD_A, GD::PB_A }, { XINPUT_GAMEPAD_B, GD::PB_B }, { XINPUT_GAMEPAD_X, GD::PB_X }, { XINPUT_GAMEPAD_Y, GD::PB_Y },
+        { XINPUT_GAMEPAD_BACK, GD::PB_Back }, { XINPUT_GAMEPAD_GUIDE, GD::PB_Guide }, { XINPUT_GAMEPAD_START, GD::PB_Start },
+        { XINPUT_GAMEPAD_LEFT_THUMB, GD::PB_LeftStick }, { XINPUT_GAMEPAD_RIGHT_THUMB, GD::PB_RightStick },
+        { XINPUT_GAMEPAD_LEFT_SHOULDER, GD::PB_LeftShoulder }, { XINPUT_GAMEPAD_RIGHT_SHOULDER, GD::PB_RightShoulder },
+        { XINPUT_GAMEPAD_DPAD_UP, GD::PB_DpadUp }, { XINPUT_GAMEPAD_DPAD_DOWN, GD::PB_DpadDown },
+        { XINPUT_GAMEPAD_DPAD_LEFT, GD::PB_DpadLeft }, { XINPUT_GAMEPAD_DPAD_RIGHT, GD::PB_DpadRight },
+    };
+    auto thumb = [](SHORT v) { return v < 0 ? v / 32768.f : v / 32767.f; };
+
+    for (int i = 0; i < XUSER_MAX_COUNT; ++i)
+    {
+        const auto& device = s_XInputDevices[i];
+        GD::PadSource src;
+        src.backend = "XInput";
+        src.label = "XUser " + std::to_string(i);
+        src.connected = device.connected;
+        if (device.connected)
+        {
+            const auto& g = device.Gamepad;
+            src.vid = device.Capabilities.vendorId;
+            src.pid = device.Capabilities.productId;
+            src.hasPad = true;
+            for (const auto& b : buttons)
+                if (g.wButtons & b.bit)
+                    src.pad.buttons |= 1u << b.button;
+            // XInput Y points up, SDL Y points down
+            src.pad.axes[GD::PA_LeftX] = thumb(g.sThumbLX);
+            src.pad.axes[GD::PA_LeftY] = -thumb(g.sThumbLY);
+            src.pad.axes[GD::PA_RightX] = thumb(g.sThumbRX);
+            src.pad.axes[GD::PA_RightY] = -thumb(g.sThumbRY);
+            src.pad.axes[GD::PA_LeftTrigger] = g.bLeftTrigger / 255.f;
+            src.pad.axes[GD::PA_RightTrigger] = g.bRightTrigger / 255.f;
+            src.info = BatteryText(device.BatteryInfo);
+            char raw[128];
+            sprintf_s(raw, "wButtons 0x%04X  LT %u  RT %u\nLX %d  LY %d  RX %d  RY %d", g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY);
+            src.rawText = raw;
+            // XInput has no touchpad, paddles or misc button
+            src.pad.avail = (1u << GD::PB_Misc1) - 1;
+        }
+        out.push_back(std::move(src));
     }
 }
 

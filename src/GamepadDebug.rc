@@ -1,0 +1,8 @@
+// PROJECT:     Gamepad Debug
+// LICENSE:     MIT (https://spdx.org/licenses/MIT.html)
+// PURPOSE:     Application resources
+// COPYRIGHT:   Copyright 2025 Mark Jansen <mark.jansen@reactos.org>
+
+#include "resource.h"
+
+IDR_GAMECONTROLLERDB RCDATA "../vendor/SDL_GameControllerDB/gamecontrollerdb.txt"

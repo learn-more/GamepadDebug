@@ -38,9 +38,9 @@ include "vendor"
 
 project "GamepadDebug"
     kind "WindowedApp"
-    files { "src/**.cpp", "src/**.h", "README.md" }
+    files { "src/**.cpp", "src/**.h", "src/**.rc", "README.md" }
     includedirs { "src/include" }
-    links { "d3d9", "opengl32", "Cfgmgr32", "winmm" }
+    links { "d3d9", "opengl32", "Cfgmgr32", "winmm", "dinput8" }
     add_imgui {}
 
 local p = premake

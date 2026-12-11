@@ -11,6 +11,7 @@
 #include "modules/gd_XInput.h"
 #include "modules/gd_DInput.h"
 #include "modules/gd_WinMM.h"
+#include "modules/gd_Controllers.h"
 #include "fonts/sourcecodepro.h"
 #include "fonts/cf_xbox_one.h"
 #include <stdlib.h>
@@ -24,16 +25,19 @@ struct Backend
     void (*EnumerateDevices)();
     void (*Update)(double time);
     void (*RenderFrame)();
+    void (*CollectPads)(std::vector<GD::PadSource>& out);
     bool enabled;
 };
 
-#define GD_BACKEND(ns, name) { name, GD::ns::Init, GD::ns::Shutdown, GD::ns::EnumerateDevices, GD::ns::Update, GD::ns::RenderFrame, true }
+#define GD_BACKEND(ns, name) { name, GD::ns::Init, GD::ns::Shutdown, GD::ns::EnumerateDevices, GD::ns::Update, GD::ns::RenderFrame, GD::ns::CollectPads, true }
 
 static Backend s_Backends[] = {
     GD_BACKEND(XInput, "XInput"),
     GD_BACKEND(DInput, "DInput"),
     GD_BACKEND(WinMM, "WinMM"),
 };
+
+static bool s_PerBackend = false;
 
 static void SetBackendEnabled(Backend& backend, bool enabled)
 {
@@ -112,6 +116,14 @@ void GD_Frame()
             }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("View"))
+        {
+            if (ImGui::MenuItem("Controllers", nullptr, !s_PerBackend))
+                s_PerBackend = false;
+            if (ImGui::MenuItem("Per backend", nullptr, s_PerBackend))
+                s_PerBackend = true;
+            ImGui::EndMenu();
+        }
         ImGui::EndMainMenuBar();
     }
 
@@ -136,7 +148,17 @@ void GD_Frame()
     for (const auto& backend : s_Backends)
         enabledCount += backend.enabled;
 
-    if (enabledCount)
+    if (enabledCount && !s_PerBackend)
+    {
+        std::vector<GD::PadSource> sources;
+        for (auto& backend : s_Backends)
+            if (backend.enabled)
+                backend.CollectPads(sources);
+        ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(split_height, ImGuiCond_Always);
+        GD::Controllers::RenderFrame(sources);
+    }
+    else if (enabledCount)
     {
         auto panel_pos = pos;
         auto panel_size = split_height;
@@ -176,6 +198,7 @@ void GD_Init()
 
     ParseCommandLine();
     Notifications_Init();
+    GD::Controllers::Init();
     for (auto& backend : s_Backends)
         if (backend.enabled)
             backend.Init();
