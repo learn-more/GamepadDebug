@@ -306,7 +306,7 @@ static void ProgressBarEx(float fraction, const ImVec2& size_arg, const char* ov
     // Render
     ImGui::RenderFrame(bb.Min, bb.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), true, style.FrameRounding);
     bb.Expand(ImVec2(-style.FrameBorderSize, -style.FrameBorderSize));
-    ImGui::RenderRectFilledRangeH(window->DrawList, bb, ImGui::GetColorU32(ImGuiCol_PlotHistogram), fill_n0, fill_n1, style.FrameRounding);
+    ImGui::RenderRectFilledInRangeH(window->DrawList, bb, ImGui::GetColorU32(ImGuiCol_PlotHistogram), fill_n0, fill_n1, style.FrameRounding);
 
     if (overlay)
     {
@@ -475,7 +475,7 @@ void GD::XInput::RenderFrame()
                 ImGui::Text("Buttons");
                 ImGui::TableNextColumn();
                 {
-                    ImGui::PushFont(io.Fonts->Fonts[1]);
+                    ImGui::PushFont(io.Fonts->Fonts[1], io.Fonts->Fonts[1]->LegacySize);
                     string text;
                     WORD wButtons = device.Gamepad.wButtons;
 
@@ -534,7 +534,7 @@ void GD::XInput::RenderFrame()
 
 
                 ImGui::TableNextColumn();
-                ImGui::PushFont(io.Fonts->Fonts[1]);
+                ImGui::PushFont(io.Fonts->Fonts[1], io.Fonts->Fonts[1]->LegacySize);
                 ImGui::Text(CF_ANALOG_L);
                 auto gl = analog_glyph(device.Gamepad.sThumbLX, device.Gamepad.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);
                 ImGui::SameLine();
@@ -549,7 +549,7 @@ void GD::XInput::RenderFrame()
                 ProgressBarEx(device.Gamepad.sThumbLY / 32767.0f, ImVec2(avail.x / 2.f - style.FramePadding.x, 0.f), buf);
 
                 ImGui::TableNextColumn();
-                ImGui::PushFont(io.Fonts->Fonts[1]);
+                ImGui::PushFont(io.Fonts->Fonts[1], io.Fonts->Fonts[1]->LegacySize);
                 ImGui::Text(CF_ANALOG_R);
                 gl = analog_glyph(device.Gamepad.sThumbRX, device.Gamepad.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
                 ImGui::SameLine();
