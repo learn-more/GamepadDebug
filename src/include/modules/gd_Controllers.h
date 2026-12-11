@@ -76,7 +76,7 @@ namespace GD
     namespace Controllers
     {
         void Init();
-        // Returns the window height the cards need, at most maxHeight
+        // Pads are sized to fit maxHeight; returns the window height the cards need
         float RenderFrame(std::vector<PadSource>& sources, float maxHeight);
     }
 }

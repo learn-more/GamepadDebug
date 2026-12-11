@@ -160,9 +160,14 @@ void GD_Frame()
         for (auto& backend : s_Backends)
             if (backend.enabled)
                 backend.CollectPads(sources);
+        // Pads are sized to fit maxHeight; expanded content may push the log down to its title, buttons and a few lines
         float maxHeight = split_height.y;
         if (!GD_LogCollapsed() && s_ControllersHeight > 0.f)
-            split_height.y = std::min(maxHeight, s_ControllersHeight);
+        {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            float logMin = ImGui::GetFrameHeight() * 2 + ImGui::GetTextLineHeightWithSpacing() * 4 + style.WindowPadding.y * 2 + style.ItemSpacing.y;
+            split_height.y = std::min(viewport->WorkSize.y - logMin, s_ControllersHeight);
+        }
         ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
         ImGui::SetNextWindowSize(split_height, ImGuiCond_Always);
         s_ControllersHeight = GD::Controllers::RenderFrame(sources, maxHeight);
