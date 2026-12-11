@@ -71,6 +71,7 @@ struct XInputDevice
     XINPUT_GAMEPAD_EX Gamepad{};
     XINPUT_CAPABILITIES_EX Capabilities{};
     XINPUT_BATTERY_INFORMATION BatteryInfo{};
+    uint16_t Rumble[2]{}, RumbleSent[2]{};  // left/low, right/high motor
 
     const bool hasDeviceInfo() const
     {
@@ -663,6 +664,13 @@ void GD::XInput::Update(double time)
             DWORD res = s_XInputGetStateEx(i, &state);
             if (res == ERROR_SUCCESS)
             {
+                auto& dev = s_XInputDevices[i];
+                if (s_XInputSetState && (dev.Rumble[0] != dev.RumbleSent[0] || dev.Rumble[1] != dev.RumbleSent[1]))
+                {
+                    XINPUT_VIBRATION vibration{ dev.Rumble[0], dev.Rumble[1] };
+                    s_XInputSetState(i, &vibration);
+                    memcpy(dev.RumbleSent, dev.Rumble, sizeof(dev.Rumble));
+                }
                 if (state.dwPacketNumber != s_XInputDevices[i].dwPacketNumber)
                 {
                     s_XInputDevices[i].dwPacketNumber = state.dwPacketNumber;
@@ -705,7 +713,7 @@ void GD::XInput::CollectPads(std::vector<GD::PadSource>& out)
 
     for (int i = 0; i < XUSER_MAX_COUNT; ++i)
     {
-        const auto& device = s_XInputDevices[i];
+        auto& device = s_XInputDevices[i];
         GD::PadSource src;
         src.backend = "XInput";
         src.label = "XUser " + std::to_string(i);
@@ -716,6 +724,7 @@ void GD::XInput::CollectPads(std::vector<GD::PadSource>& out)
             src.vid = device.Capabilities.vendorId;
             src.pid = device.Capabilities.productId;
             src.hasPad = true;
+            src.rumble = device.Rumble;
             for (const auto& b : buttons)
                 if (g.wButtons & b.bit)
                     src.pad.buttons |= 1u << b.button;
@@ -895,6 +904,14 @@ void GD::XInput::Init()
 
 void GD::XInput::Shutdown()
 {
+    for (DWORD i = 0; i < XUSER_MAX_COUNT && s_XInputSetState; ++i)
+    {
+        if (s_XInputDevices[i].RumbleSent[0] || s_XInputDevices[i].RumbleSent[1])
+        {
+            XINPUT_VIBRATION off{};
+            s_XInputSetState(i, &off);
+        }
+    }
     if (s_XInputInstance)
     {
         FreeLibrary(s_XInputInstance);

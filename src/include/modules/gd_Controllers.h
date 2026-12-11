@@ -76,6 +76,7 @@ namespace GD
         std::string info;               // extra line, e.g. battery
         std::string rawText;            // native state, when raw is unused
         float* lightbar = nullptr;      // RGB 0..1 the source can send to the pad
+        uint16_t* rumble = nullptr;     // low (left) and high (right) frequency motor, the source sends changes
         std::vector<std::string> notes;
     };
 

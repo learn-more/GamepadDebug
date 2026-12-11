@@ -500,13 +500,45 @@ namespace
         FontRound(c, 2, 200, 122, 9, pad.state(PB_Guide), CF_PS_HOME);
     }
 
-    void DrawPad(bool playstation, const PadState& pad, float width)
+    // Hold a grip to run that side's motor
+    void RumbleGrips(const Canvas& c, float narrow, uint16_t* rumble)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            ImVec2 mid = c.p(200.f + (i ? 160.f : -160.f) * narrow, 184);
+            float r = 20 * c.s;
+            ImGui::SetCursorScreenPos(ImVec2(mid.x - r, mid.y - r));
+            ImGui::PushID(i);
+            ImGui::InvisibleButton("rumble", ImVec2(r * 2, r * 2));
+            ImGui::PopID();
+            bool held = ImGui::IsItemActive();
+            rumble[i] = held ? 0xFFFF : 0;
+            if (!held && !ImGui::IsItemHovered())
+                continue;
+            ImGui::SetTooltip(i ? "Hold for the high frequency (right) motor" : "Hold for the low frequency (left) motor");
+            c.dl->AddCircle(mid, r, held ? kWhite : kBtnLine, 0, c.line(held));
+            // Waves to the outside of the grip
+            for (int k = 1; k <= 3; ++k)
+            {
+                float a = i ? 0.f : IM_PI;
+                c.dl->PathArcTo(mid, r * k / 4.f, a - 0.7f, a + 0.7f, 8);
+                c.dl->PathStroke(held ? kWhite : kDim, c.line(held));
+            }
+        }
+    }
+
+    void DrawPad(bool playstation, const PadState& pad, float width, uint16_t* rumble = nullptr)
     {
         Canvas c{ ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), width / kPadWidth };
         if (playstation)
             DrawPlayStation(c, pad);
         else
             DrawXbox(c, pad);
+        if (rumble)
+        {
+            RumbleGrips(c, playstation ? 0.8f : 0.75f, rumble);
+            ImGui::SetCursorScreenPos(c.o);
+        }
         ImGui::Dummy(ImVec2(width, kPadHeight * c.s));
     }
 
@@ -902,14 +934,14 @@ float GD::Controllers::RenderFrame(std::vector<PadSource>& sources, float maxHei
         {
             if (beside)
             {
-                DrawPad(playstation, selected->pad, drawWidth);
+                DrawPad(playstation, selected->pad, drawWidth, selected->rumble);
                 ImGui::SameLine();
                 ImGui::BeginGroup();
             }
             else
             {
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (inner - drawWidth) / 2);
-                DrawPad(playstation, selected->pad, drawWidth);
+                DrawPad(playstation, selected->pad, drawWidth, selected->rumble);
             }
             PadStats(*selected, playstation, beside);
             if (selected->lightbar)

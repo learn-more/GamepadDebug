@@ -54,6 +54,7 @@ struct HIDDevice
     uint32_t LightbarSent = 0xFF4A7FD6;     // packed RGB last written; starts at the default above
     bool LightbarSet = false;               // we wrote it, so the drawing may show it
     double NextWrite = 0.0;
+    uint16_t Rumble[2]{}, RumbleSent[2]{};  // left/low, right/high motor
     bool WriteFailed = false;
     std::vector<uint8_t> Buffer;    // read in flight
     std::vector<uint8_t> Report;    // last complete report
@@ -458,9 +459,10 @@ static uint32_t Crc32(const uint8_t* data, size_t len, uint32_t crc = 0)
     return ~crc;
 }
 
-// Output report that only sets the lightbar, laid out like Linux hid-playstation
-static void WriteLightbar(HIDDevice& dev, uint8_t r, uint8_t g, uint8_t b)
+// Output report with the motors and, once picked, the lightbar; laid out like Linux hid-playstation
+static void WriteOutput(HIDDevice& dev, bool led, uint8_t r, uint8_t g, uint8_t b)
 {
+    uint8_t low = dev.Rumble[0] >> 8, high = dev.Rumble[1] >> 8;
     bool usb = dev.ReportLength == 64;
     // WriteFile wants the device's output report length; fall back to the report's own size
     USHORT needed = !usb ? 78 : dev.DualSense ? 48 : 32;
@@ -471,7 +473,8 @@ static void WriteLightbar(HIDDevice& dev, uint8_t r, uint8_t g, uint8_t b)
         buf[0] = usb ? 0x05 : 0x11;
         if (!usb)
             buf[1] = 0xC0;              // HID report with CRC
-        buf[o] = 0x02;                  // valid: lightbar
+        buf[o] = led ? 0x03 : 0x01;     // valid: motors, lightbar
+        buf[o + 3] = high, buf[o + 4] = low;
         buf[o + 5] = r, buf[o + 6] = g, buf[o + 7] = b;
     }
     else
@@ -480,10 +483,15 @@ static void WriteLightbar(HIDDevice& dev, uint8_t r, uint8_t g, uint8_t b)
         buf[0] = usb ? 0x02 : 0x31;
         if (!usb)
             buf[2] = 0x10;              // tag
-        buf[o + 1] = 0x04;              // valid: lightbar colour
-        buf[o + 38] = 0x02;             // valid: lightbar setup
-        buf[o + 41] = 0x02;             // setup: turn off the firmware's own pattern
-        buf[o + 44] = r, buf[o + 45] = g, buf[o + 46] = b;
+        buf[o] = 0x03;                  // valid: compatible vibration, haptics select
+        buf[o + 2] = high, buf[o + 3] = low;
+        if (led)
+        {
+            buf[o + 1] = 0x04;          // valid: lightbar colour
+            buf[o + 38] = 0x02;         // valid: lightbar setup
+            buf[o + 41] = 0x02;         // setup: turn off the firmware's own pattern
+            buf[o + 44] = r, buf[o + 45] = g, buf[o + 46] = b;
+        }
     }
     if (!usb)
     {
@@ -500,7 +508,7 @@ static void WriteLightbar(HIDDevice& dev, uint8_t r, uint8_t g, uint8_t b)
     if (h != INVALID_HANDLE_VALUE)
         CloseHandle(h);
     if (!ok && !dev.WriteFailed)
-        GD_Log("HID: setting the lightbar failed, error %lu\n", err);
+        GD_Log("HID: writing the output report failed, error %lu\n", err);
     dev.WriteFailed = !ok;
 }
 
@@ -513,13 +521,21 @@ void GD::HID::Update(double time)
         for (int i = 0; i < 3; ++i)
             rgb[i] = (uint8_t)(std::clamp(dev.Lightbar[i], 0.f, 1.f) * 255.f + 0.5f);
         uint32_t want = 0xFF000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
-        // Picker drags change the colour every frame; write at most 20 times a second
-        if (!dev.Generic && want != dev.LightbarSent && time >= dev.NextWrite)
+        // Picker drags change the colour every frame; write it at most 20 times a second, motors right away
+        bool colour = want != dev.LightbarSent && time >= dev.NextWrite;
+        bool motors = memcmp(dev.Rumble, dev.RumbleSent, sizeof(dev.Rumble)) != 0;
+        if (!dev.Generic && (colour || motors))
         {
-            WriteLightbar(dev, rgb[0], rgb[1], rgb[2]);
-            dev.LightbarSent = want;
-            dev.LightbarSet = true;
-            dev.NextWrite = time + 0.05;
+            uint8_t sent[3] = { uint8_t(dev.LightbarSent >> 16), uint8_t(dev.LightbarSent >> 8), uint8_t(dev.LightbarSent) };
+            const uint8_t* c = colour ? rgb : sent;
+            WriteOutput(dev, colour || dev.LightbarSet, c[0], c[1], c[2]);
+            memcpy(dev.RumbleSent, dev.Rumble, sizeof(dev.Rumble));
+            if (colour)
+            {
+                dev.LightbarSent = want;
+                dev.LightbarSet = true;
+                dev.NextWrite = time + 0.05;
+            }
         }
         // Drain what is queued, so we show the latest report
         for (int i = 0; i < 64 && dev.Handle != INVALID_HANDLE_VALUE; ++i)
@@ -619,6 +635,7 @@ void GD::HID::CollectPads(std::vector<GD::PadSource>& out)
         src.pad = dev.Pad;
         src.info = dev.Info;
         src.lightbar = dev.Lightbar;
+        src.rumble = dev.Rumble;
         if (dev.LightbarSet)
             src.pad.lightbar = IM_COL32(dev.LightbarSent >> 16 & 0xFF, dev.LightbarSent >> 8 & 0xFF, dev.LightbarSent & 0xFF, 255);
         src.rawText = dev.Kind + "\n" + HexDump(dev.Report);
@@ -692,6 +709,13 @@ void GD::HID::Init()
 void GD::HID::Shutdown()
 {
     for (auto& dev : s_Devices)
+    {
+        if (!dev->Generic && (dev->RumbleSent[0] || dev->RumbleSent[1]))
+        {
+            memset(dev->Rumble, 0, sizeof(dev->Rumble));
+            WriteOutput(*dev, false, 0, 0, 0);
+        }
         Close(*dev);
+    }
     s_Devices.clear();
 }
