@@ -307,13 +307,34 @@ namespace
             Label(c, x, y, label, TextCol(st), 0.5f, r * 1.4f);
     }
 
-    // PS font glyph that brings its own outline, scaled so its ink is h design units tall
-    void FontButton(const Canvas& c, float x, float y, float h, int st, const char* ch)
+    // Controller font glyph that brings its own outline, scaled so its ink is h design units tall
+    void FontGlyph(const Canvas& c, int fontIndex, float x, float y, float h, int st, const char* ch)
     {
-        ImFont* font = ImGui::GetIO().Fonts->Fonts[2];
+        ImFont* font = ImGui::GetIO().Fonts->Fonts[fontIndex];
         const ImFontGlyph* g = font->GetFontBaked(32.f)->FindGlyph((ImWchar)ch[0]);
         float size = 32.f * h * c.s / ImMax(g->Y1 - g->Y0, 1.f);
         Glyph(c.dl, font, size, c.p(x, y), TextCol(st), ch);
+    }
+
+    // Pressed: a thick ring over the glyph's thin one
+    void FontRound(const Canvas& c, int fontIndex, float x, float y, float r, int st, const char* ch)
+    {
+        c.dl->AddCircleFilled(c.p(x, y), r * c.s, FillCol(st));
+        FontGlyph(c, fontIndex, x, y, r * 2, st, ch);
+        if (st == 1)
+            c.dl->AddCircle(c.p(x, y), r * c.s - c.line(true) / 2, kWhite, 0, c.line(true));
+    }
+
+    void FontPill(const Canvas& c, int fontIndex, float x, float y, float w, float h, int st, const char* ch)
+    {
+        float rounding = w / 2 * c.s;
+        c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding);
+        FontGlyph(c, fontIndex, x + w / 2, y + h / 2, h, st, ch);
+        if (st == 1)
+        {
+            float in = c.line(true) / 2;
+            c.dl->AddRect(c.p(x, y) + ImVec2(in, in), c.p(x + w, y + h) - ImVec2(in, in), kWhite, rounding, c.line(true));
+        }
     }
 
     void Pill(const Canvas& c, float x, float y, float w, float h, float rounding, int st, const char* label = nullptr)
@@ -429,10 +450,10 @@ namespace
             Glyph(c.dl, ImGui::GetIO().Fonts->Fonts[1], 17.f * c.s, c.p(200, 66), TextCol(guide), CF_ICON_XBOX);
         Pill(c, 161, 88, 14, 8, 4, pad.state(PB_Back));
         Pill(c, 225, 88, 14, 8, 4, pad.state(PB_Start));
-        Round(c, 290, 75, 10, pad.state(PB_Y), "Y");
-        Round(c, 269, 96, 10, pad.state(PB_X), "X");
-        Round(c, 311, 96, 10, pad.state(PB_B), "B");
-        Round(c, 290, 117, 10, pad.state(PB_A), "A");
+        FontRound(c, 1, 290, 75, 10, pad.state(PB_Y), CF_XBOX_Y);
+        FontRound(c, 1, 269, 96, 10, pad.state(PB_X), CF_XBOX_X);
+        FontRound(c, 1, 311, 96, 10, pad.state(PB_B), CF_XBOX_B);
+        FontRound(c, 1, 290, 117, 10, pad.state(PB_A), CF_XBOX_A);
     }
 
     void DrawPlayStation(const Canvas& c, const PadState& pad)
@@ -445,11 +466,8 @@ namespace
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
         c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
-        int share = pad.state(PB_Back), options = pad.state(PB_Start);
-        c.dl->AddRectFilled(c.p(120, 58), c.p(128, 72), FillCol(share), 4 * c.s);
-        c.dl->AddRectFilled(c.p(272, 58), c.p(280, 72), FillCol(options), 4 * c.s);
-        FontButton(c, 124, 65, 14, share, CF_PS_SHARE);
-        FontButton(c, 276, 65, 14, options, CF_PS_OPTIONS);
+        FontPill(c, 2, 120, 58, 8, 14, pad.state(PB_Back), CF_PS_SHARE);
+        FontPill(c, 2, 272, 58, 8, 14, pad.state(PB_Start), CF_PS_OPTIONS);
         Dpad(c, 92, 100, 7, 18, pad);
 
         const float sp = 21, r = 10;
@@ -458,16 +476,10 @@ namespace
             { 308 + sp, 100, PB_B, CF_PS_CIRCLE }, { 308, 100 + sp, PB_A, CF_PS_CROSS },
         };
         for (const auto& f : face)
-        {
-            int on = pad.state(f.b);
-            c.dl->AddCircleFilled(c.p(f.x, f.y), r * c.s, FillCol(on));
-            FontButton(c, f.x, f.y, r * 2, on, f.ch);
-        }
+            FontRound(c, 2, f.x, f.y, r, pad.state(f.b), f.ch);
         Stick(c, 152, 138, 22, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
         Stick(c, 248, 138, 22, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
-        int home = pad.state(PB_Guide);
-        c.dl->AddCircleFilled(c.p(200, 122), 9 * c.s, FillCol(home));
-        FontButton(c, 200, 122, 18, home, CF_PS_HOME);
+        FontRound(c, 2, 200, 122, 9, pad.state(PB_Guide), CF_PS_HOME);
     }
 
     void DrawPad(bool playstation, const PadState& pad, float width)
