@@ -346,6 +346,13 @@ static const char* UsageName(const HIDValue& v)
     return nullptr;
 }
 
+// Known name, else what the device reports
+static std::string DisplayName(const HIDDevice& dev)
+{
+    std::string known = GetDeviceType(dev.Vid, dev.Pid);
+    return known != "Unknown Device" || dev.Name.empty() ? known : dev.Name;
+}
+
 static void Open(const char* path)
 {
     // Shared and read only, so DirectInput and others keep the device
@@ -383,7 +390,10 @@ static void Open(const char* path)
     {
         char utf8[384];
         if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, sizeof(utf8), nullptr, nullptr))
+        {
             dev->Name = utf8;
+            dev->Name.erase(dev->Name.find_last_not_of(' ') + 1);   // some devices pad it with spaces
+        }
     }
     dev->Vid = attr.VendorID;
     dev->Pid = attr.ProductID;
@@ -394,7 +404,7 @@ static void Open(const char* path)
     dev->Buffer.resize(std::max<USHORT>(caps.InputReportByteLength, 64));
     dev->Overlapped.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     dev->Kind = "Waiting for a report";
-    GD_Log("HID: %s %04X:%04X, %u byte reports%s\n", GetDeviceType(dev->Vid, dev->Pid).c_str(), dev->Vid, dev->Pid, dev->ReportLength,
+    GD_Log("HID: %s %04X:%04X, %u byte reports%s\n", DisplayName(*dev).c_str(), dev->Vid, dev->Pid, dev->ReportLength,
         dev->Generic ? ", decoded from its report descriptor" : "");
     if (!dev->Generic)
         ReadCalibration(*dev, caps.FeatureReportByteLength);
@@ -628,7 +638,7 @@ void GD::HID::RenderFrame()
     {
         const HIDDevice& dev = *p;
         ImGui::PushID(p.get());
-        ImGui::Text("%s %04X:%04X", GetDeviceType(dev.Vid, dev.Pid).c_str(), dev.Vid, dev.Pid);
+        ImGui::Text("%s %04X:%04X", DisplayName(dev).c_str(), dev.Vid, dev.Pid);
         ImGui::TextWrapped("%s", dev.Path.c_str());
         ImGui::Text("%s, %u byte reports", dev.Kind.c_str(), dev.ReportLength);
         for (const auto& v : dev.Values)

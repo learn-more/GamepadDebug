@@ -235,6 +235,7 @@ static BOOL CALLBACK EnumDeviceCallback(const DIDEVICEINSTANCEA* pDeviceInstance
     auto& dev = s_Devices.back();
     dev.TypeName = pDeviceInstance->tszInstanceName;
     dev.ProductName = pDeviceInstance->tszProductName;
+    dev.ProductName.erase(dev.ProductName.find_last_not_of(' ') + 1);  // some devices pad it with spaces
     // HID product GUIDs carry the VID in the low and the PID in the high word of Data1
     DWORD vidpid = pDeviceInstance->guidProduct.Data1;
     dev.Vid = LOWORD(vidpid);
