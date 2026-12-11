@@ -77,6 +77,17 @@ static void ParseCommon(GD::PadState& pad, const uint8_t* sticks, uint8_t face, 
     pad.avail = (1u << GD::PB_Paddle1) - 1 | 1u << GD::PB_Touchpad;
 }
 
+// Gyro then accelerometer, int16 little endian. ponytail: nominal scale, the per-pad calibration feature report is not applied
+static void ParseMotion(GD::PadState& pad, const uint8_t* m)
+{
+    pad.hasMotion = true;
+    for (int i = 0; i < 3; ++i)
+    {
+        pad.gyro[i] = (int16_t)(m[i * 2] | m[i * 2 + 1] << 8) / 16.f;
+        pad.accel[i] = (int16_t)(m[6 + i * 2] | m[7 + i * 2] << 8) / 8192.f;
+    }
+}
+
 // Each touch: bit 7 of the first byte clear while the finger is down, then 12 bit X and Y
 static void ParseTouch(GD::PadState& pad, const uint8_t* t, float width, float height)
 {
@@ -103,6 +114,7 @@ static void Parse(HIDDevice& dev)
     {
         dev.Kind = "DS4 USB report 0x01";
         ParseCommon(dev.Pad, r + 1, r[5], r[6], r[7], r[8], r[9]);
+        ParseMotion(dev.Pad, r + 13);
         ParseTouch(dev.Pad, r + 35, 1920.f, 942.f);
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[30] & 0x0f) * 10, 100), r[30] & 0x10 ? ", cable" : "");
     }
@@ -111,6 +123,7 @@ static void Parse(HIDDevice& dev)
         dev.Kind = "DS4 Bluetooth report 0x11";
         r += 2;
         ParseCommon(dev.Pad, r + 1, r[5], r[6], r[7], r[8], r[9]);
+        ParseMotion(dev.Pad, r + 13);
         ParseTouch(dev.Pad, r + 35, 1920.f, 942.f);
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[30] & 0x0f) * 10, 100), r[30] & 0x10 ? ", cable" : "");
     }
@@ -120,6 +133,7 @@ static void Parse(HIDDevice& dev)
         if (r[0] == 0x31)
             ++r;
         ParseCommon(dev.Pad, r + 1, r[8], r[9], r[10], r[5], r[6]);
+        ParseMotion(dev.Pad, r + 16);
         ParseTouch(dev.Pad, r + 33, 1920.f, 1080.f);
         static const char* charge[] = { "", ", charging", ", full" };
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[53] & 0x0f) * 10, 100), charge[std::min(r[53] >> 4, 2)]);
@@ -308,6 +322,11 @@ void GD::HID::RenderFrame()
                 ImGui::Text("Touch %d: %.3f, %.3f", i, dev.Pad.touch[i][0], dev.Pad.touch[i][1]);
             else
                 ImGui::TextDisabled("Touch %d: up", i);
+        }
+        if (dev.Pad.hasMotion)
+        {
+            ImGui::Text("Gyro  %+8.1f %+8.1f %+8.1f deg/s", dev.Pad.gyro[0], dev.Pad.gyro[1], dev.Pad.gyro[2]);
+            ImGui::Text("Accel %+8.2f %+8.2f %+8.2f g", dev.Pad.accel[0], dev.Pad.accel[1], dev.Pad.accel[2]);
         }
         ImGui::TextUnformatted(HexDump(dev.Report).c_str());
         ImGui::Separator();

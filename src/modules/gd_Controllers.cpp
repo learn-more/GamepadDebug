@@ -609,6 +609,11 @@ namespace
             next();
             ImGui::TextDisabled("%s", src.info.c_str());
         }
+        if (p.hasMotion)
+        {
+            ImGui::TextDisabled("Gyro"); ImGui::SameLine(); ImGui::Text("%+6.0f %+6.0f %+6.0f", p.gyro[0], p.gyro[1], p.gyro[2]);
+            ImGui::TextDisabled("Accel"); ImGui::SameLine(); ImGui::Text("%+.2f %+.2f %+.2f", p.accel[0], p.accel[1], p.accel[2]);
+        }
         if (p.hasTouch)
         {
             ImGui::TextDisabled("Touch");

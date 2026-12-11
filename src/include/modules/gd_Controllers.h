@@ -46,6 +46,9 @@ namespace GD
         bool hasTouch = false;          // touchpad fingers reported
         uint8_t touchDown = 0;          // bit per finger
         float touch[2][2]{};            // 0..1 across the touchpad
+        bool hasMotion = false;
+        float gyro[3]{};                // deg/s, uncalibrated
+        float accel[3]{};               // g, uncalibrated
         bool pressed(PadButton b) const { return (buttons >> b) & 1; }
         int state(PadButton b) const { return (avail >> b) & 1 ? pressed(b) : 2; }   // 0 up, 1 down, 2 not reported
         bool hasAxis(PadAxis a) const { return (availAxes >> a) & 1; }
