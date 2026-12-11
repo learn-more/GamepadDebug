@@ -13,6 +13,7 @@
 #define CF_XBOX_DPAD_UP_RIGHT "E"
 #define CF_XBOX_DPAD_DOWN_LEFT "Z"
 #define CF_XBOX_DPAD_DOWN_RIGHT "C"
+#define CF_XBOX_DPAD "S"
 
 #define CF_XBOX_MENU "m"
 #define CF_ICON_XBOX "g"

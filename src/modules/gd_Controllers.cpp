@@ -307,6 +307,14 @@ namespace
             Label(c, x, y, label, TextCol(st), 0.5f, r * 1.4f);
     }
 
+    // Outline as two fills: a thick stroke on a tiny rounded rect folds over itself
+    void OutlinedRect(const Canvas& c, ImVec2 a, ImVec2 b, ImU32 fill, ImU32 line, float rounding, float th)
+    {
+        rounding = ImMin(rounding, ImMin(b.x - a.x, b.y - a.y) / 2);
+        c.dl->AddRectFilled(a, b, line, rounding);
+        c.dl->AddRectFilled(a + ImVec2(th, th), b - ImVec2(th, th), fill, ImMax(rounding - th, 0.f));
+    }
+
     // Controller font glyph that brings its own outline, scaled so its ink is h design units tall
     void FontGlyph(const Canvas& c, int fontIndex, float x, float y, float h, int st, const char* ch)
     {
@@ -315,6 +323,29 @@ namespace
         const ImFontGlyph* g = font->GetFontBaked(128.f)->FindGlyph((ImWchar)ch[0]);
         float size = 128.f * h * c.s / ImMax(g->Y1 - g->Y0, 1.f);
         Glyph(c.dl, font, size, c.p(x, y), TextCol(st), ch);
+    }
+
+    // Glyph with no ring to thicken: pressed draws it white and faux bold
+    void FontShape(const Canvas& c, int fontIndex, float x, float y, float h, int st, const char* ch)
+    {
+        FontGlyph(c, fontIndex, x, y, h, st, ch);
+        if (st != 1)
+            return;
+        float d = 0.6f * ImMax(c.s, 0.5f) / c.s;
+        FontGlyph(c, fontIndex, x - d, y, h, st, ch);
+        FontGlyph(c, fontIndex, x + d, y, h, st, ch);
+        FontGlyph(c, fontIndex, x, y - d, h, st, ch);
+        FontGlyph(c, fontIndex, x, y + d, h, st, ch);
+    }
+
+    // The font has one glyph per hat direction, the pressed arms filled in
+    void FontDpad(const Canvas& c, int fontIndex, float x, float y, float h, const PadState& pad, const char* glyphs)
+    {
+        bool u = pad.pressed(PB_DpadUp), d = pad.pressed(PB_DpadDown), l = pad.pressed(PB_DpadLeft), r = pad.pressed(PB_DpadRight);
+        // glyphs: neutral, up, down, left, right, up-left, up-right, down-left, down-right
+        int i = u && l ? 5 : u && r ? 6 : d && l ? 7 : d && r ? 8 : u ? 1 : d ? 2 : l ? 3 : r ? 4 : 0;
+        char ch[2] = { glyphs[i], 0 };
+        FontGlyph(c, fontIndex, x, y, h, i ? 1 : pad.state(PB_DpadUp), ch);
     }
 
     // Pressed: a thick ring centred on the glyph's thin one
@@ -329,16 +360,16 @@ namespace
     void FontPill(const Canvas& c, int fontIndex, float x, float y, float w, float h, int st, const char* ch)
     {
         float rounding = w / 2 * c.s;
-        c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding);
-        FontGlyph(c, fontIndex, x + w / 2, y + h / 2, h, st, ch);
         if (st == 1)
-            c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), kWhite, rounding, c.line(true));
+            OutlinedRect(c, c.p(x, y), c.p(x + w, y + h), FillCol(st), kWhite, rounding, ImMin(c.line(true), w * c.s * 0.18f));   // leave room for the letter
+        else
+            c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding);
+        FontGlyph(c, fontIndex, x + w / 2, y + h / 2, h, st, ch);
     }
 
     void Pill(const Canvas& c, float x, float y, float w, float h, float rounding, int st, const char* label = nullptr)
     {
-        c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding * c.s);
-        c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), LineCol(st), rounding * c.s, c.line(st == 1));
+        OutlinedRect(c, c.p(x, y), c.p(x + w, y + h), FillCol(st), LineCol(st), rounding * c.s, c.line(st == 1));
         if (label && c.s > 0.5f)
             Label(c, x + w / 2, y + h / 2, label, TextCol(st), 0.5f, h * 0.9f);
     }
@@ -385,23 +416,6 @@ namespace
         c.dl->AddCircleFilled(c.p(x + ax * (r - dot), y + ay * (r - dot)), dot * c.s, moved ? kWhite : kDim);
     }
 
-    // a: half the arm width, l: arm reach from the centre
-    void Dpad(const Canvas& c, float x, float y, float a, float l, const PadState& pad)
-    {
-        struct { float x0, y0, x1, y1; PadButton b; } arms[] = {
-            { -a, -l, a, -a, PB_DpadUp }, { -a, a, a, l, PB_DpadDown },
-            { -l, -a, -a, a, PB_DpadLeft }, { a, -a, l, a, PB_DpadRight },
-        };
-        c.dl->AddRectFilled(c.p(x - a, y - a), c.p(x + a, y + a), kBtnFill);
-        for (const auto& arm : arms)
-        {
-            int st = pad.state(arm.b);
-            bool on = st == 1;
-            c.dl->AddRectFilled(c.p(x + arm.x0, y + arm.y0), c.p(x + arm.x1, y + arm.y1), on ? kWhite : FillCol(st), 2 * c.s);
-            c.dl->AddRect(c.p(x + arm.x0, y + arm.y0), c.p(x + arm.x1, y + arm.y1), on ? kWhite : LineCol(st), 2 * c.s, c.line(false));
-        }
-    }
-
     const float kXboxBody[] = {
         200, 44,
         240, 44, 270, 32, 310, 36,      // top dips between the bumpers
@@ -435,12 +449,12 @@ namespace
     {
         TriggerBar(c, 100, 4, 56, 9, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
         TriggerBar(c, 244, 4, 56, 9, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 100, 18, 56, 13, 6.5f, pad.state(PB_LeftShoulder), "LB");
-        Pill(c, 244, 18, 56, 13, 6.5f, pad.state(PB_RightShoulder), "RB");
+        FontShape(c, 1, 128, 24, 18, pad.state(PB_LeftShoulder), CF_XBOX_LEFT_SHOULDER);
+        FontShape(c, 1, 272, 24, 18, pad.state(PB_RightShoulder), CF_XBOX_RIGHT_SHOULDER);
         Body(c, kXboxBody, IM_ARRAYSIZE(kXboxBody), 0.75f);
         Stick(c, 110, 96, 24, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
         Stick(c, 250, 132, 24, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
-        Dpad(c, 152, 132, 7, 18, pad);
+        FontDpad(c, 1, 152, 132, 40, pad, "SWXADQEZC");
 
         int guide = pad.state(PB_Guide);
         Round(c, 200, 66, 11, guide);
@@ -458,15 +472,15 @@ namespace
     {
         TriggerBar(c, 92, 4, 56, 9, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
         TriggerBar(c, 252, 4, 56, 9, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 92, 20, 56, 13, 5, pad.state(PB_LeftShoulder), "L1");
-        Pill(c, 252, 20, 56, 13, 5, pad.state(PB_RightShoulder), "R1");
+        FontShape(c, 2, 120, 27, 18, pad.state(PB_LeftShoulder), CF_PS_L1);
+        FontShape(c, 2, 280, 27, 18, pad.state(PB_RightShoulder), CF_PS_R1);
         Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody), 0.8f);
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
         c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
         FontPill(c, 2, 120, 58, 8, 14, pad.state(PB_Back), CF_PS_SHARE);
         FontPill(c, 2, 272, 58, 8, 14, pad.state(PB_Start), CF_PS_OPTIONS);
-        Dpad(c, 92, 100, 7, 18, pad);
+        FontDpad(c, 2, 92, 100, 38, pad, "SWXADQEZC");
 
         const float sp = 21, r = 10;
         struct { float x, y; PadButton b; const char* ch; } face[] = {
