@@ -91,21 +91,14 @@ void GD::WinMM::RenderFrame()
     ImGui::End();
 }
 
-void GD::WinMM::Update(double)
+static void Scan(bool hotplug)
 {
-    for (auto& dev : s_Devices)
-    {
-        JOYINFOEX info{ sizeof(info), JOY_RETURNALL };
-        if (joyGetPosEx(dev.id, &info) == JOYERR_NOERROR)
-            dev.info = info;
-    }
-}
-
-void GD::WinMM::EnumerateDevices()
-{
+    size_t before = s_Devices.size();
     s_Devices.clear();
-    // winmm caches its device list; force a refresh after hotplug
-    joyConfigChanged(0);
+    // winmm caches its device list; force a refresh after hotplug.
+    // Not on the follow-up rescans: each reset briefly reports default caps (U/V axes at center).
+    if (hotplug)
+        joyConfigChanged(0);
 
     UINT count = joyGetNumDevs();
     for (UINT id = 0; id < count; ++id)
@@ -118,7 +111,35 @@ void GD::WinMM::EnumerateDevices()
             continue;
         s_Devices.push_back(dev);
     }
-    GD_Log("WinMM: %u of %u joystick slots connected\n", (UINT)s_Devices.size(), count);
+    if (hotplug || s_Devices.size() != before)
+        GD_Log("WinMM: %u of %u joystick slots connected\n", (UINT)s_Devices.size(), count);
+}
+
+// winmm updates its device list some time after the HID interface notification, so keep rescanning for a while
+static double s_RescanUntil = 0.0;
+static double s_NextRescan = 0.0;
+
+void GD::WinMM::Update(double time)
+{
+    if (time < s_RescanUntil && time >= s_NextRescan)
+    {
+        s_NextRescan = time + 0.5;
+        Scan(false);
+    }
+
+    for (auto& dev : s_Devices)
+    {
+        JOYINFOEX info{ sizeof(info), JOY_RETURNALL };
+        if (joyGetPosEx(dev.id, &info) == JOYERR_NOERROR)
+            dev.info = info;
+    }
+}
+
+void GD::WinMM::EnumerateDevices()
+{
+    Scan(true);
+    s_RescanUntil = ImGui::GetTime() + 5.0;
+    s_NextRescan = 0.0;
 }
 
 void GD::WinMM::Init()
@@ -128,4 +149,5 @@ void GD::WinMM::Init()
 void GD::WinMM::Shutdown()
 {
     s_Devices.clear();
+    s_RescanUntil = 0.0;
 }
