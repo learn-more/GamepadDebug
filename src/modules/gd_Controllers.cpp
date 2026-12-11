@@ -478,7 +478,7 @@ namespace
         Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody), 0.8f);
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
-        c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
+        c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), pad.lightbar ? pad.lightbar : kLightBar, 1.5f * c.s);
         for (int i = 0; i < 2; ++i)
             if (pad.touchDown & (1 << i))
                 c.dl->AddCircleFilled(c.p(154 + pad.touch[i][0] * 92, 54 + pad.touch[i][1] * 42), 4.f * c.s, kWhite);
@@ -903,6 +903,8 @@ float GD::Controllers::RenderFrame(std::vector<PadSource>& sources, float maxHei
                 DrawPad(playstation, selected->pad, drawWidth);
             }
             PadStats(*selected, playstation, beside);
+            if (selected->lightbar)
+                ImGui::ColorEdit3("Lightbar", selected->lightbar, ImGuiColorEditFlags_NoInputs);
 
             std::string missing;
             for (int b = 0; b <= PB_DpadRight; ++b)

@@ -32,6 +32,12 @@ struct HIDDevice
     OVERLAPPED Overlapped{};
     bool Pending = false;
     USHORT ReportLength = 0;
+    USHORT OutputLength = 0;
+    float Lightbar[3] = { 74 / 255.f, 127 / 255.f, 214 / 255.f };
+    uint32_t LightbarSent = 0xFF4A7FD6;     // packed RGB last written; starts at the default above
+    bool LightbarSet = false;               // we wrote it, so the drawing may show it
+    double NextWrite = 0.0;
+    bool WriteFailed = false;
     std::vector<uint8_t> Buffer;    // read in flight
     std::vector<uint8_t> Report;    // last complete report
     GD::PadState Pad;
@@ -254,6 +260,7 @@ static void Open(const char* path)
     dev->DualSense = IsDualSense(attr.ProductID);
     dev->Handle = h;
     dev->ReportLength = caps.InputReportByteLength;
+    dev->OutputLength = caps.OutputReportByteLength;
     dev->Buffer.resize(std::max<USHORT>(caps.InputReportByteLength, 64));
     dev->Overlapped.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     dev->Kind = "Waiting for a report";
@@ -287,11 +294,81 @@ void GD::HID::EnumerateDevices()
     SetupDiDestroyDeviceInfoList(set);
 }
 
-void GD::HID::Update(double)
+static uint32_t Crc32(const uint8_t* data, size_t len, uint32_t crc = 0)
+{
+    crc = ~crc;
+    while (len--)
+    {
+        crc ^= *data++;
+        for (int k = 0; k < 8; ++k)
+            crc = crc >> 1 ^ (0xEDB88320u & (0 - (crc & 1)));
+    }
+    return ~crc;
+}
+
+// Output report that only sets the lightbar, laid out like Linux hid-playstation
+static void WriteLightbar(HIDDevice& dev, uint8_t r, uint8_t g, uint8_t b)
+{
+    bool usb = dev.ReportLength == 64;
+    // WriteFile wants the device's output report length; fall back to the report's own size
+    USHORT needed = !usb ? 78 : dev.DualSense ? 48 : 32;
+    std::vector<uint8_t> buf(std::max(dev.OutputLength, needed));
+    if (!dev.DualSense)
+    {
+        size_t o = usb ? 1 : 3;
+        buf[0] = usb ? 0x05 : 0x11;
+        if (!usb)
+            buf[1] = 0xC0;              // HID report with CRC
+        buf[o] = 0x02;                  // valid: lightbar
+        buf[o + 5] = r, buf[o + 6] = g, buf[o + 7] = b;
+    }
+    else
+    {
+        size_t o = usb ? 1 : 3;
+        buf[0] = usb ? 0x02 : 0x31;
+        if (!usb)
+            buf[2] = 0x10;              // tag
+        buf[o + 1] = 0x04;              // valid: lightbar colour
+        buf[o + 38] = 0x02;             // valid: lightbar setup
+        buf[o + 41] = 0x02;             // setup: turn off the firmware's own pattern
+        buf[o + 44] = r, buf[o + 45] = g, buf[o + 46] = b;
+    }
+    if (!usb)
+    {
+        // Bluetooth reports end in a CRC32 seeded with the 0xA2 output header
+        const uint8_t seed = 0xA2;
+        uint32_t crc = Crc32(buf.data(), 74, Crc32(&seed, 1));
+        memcpy(&buf[74], &crc, 4);
+    }
+
+    HANDLE h = CreateFileA(dev.Path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD written = 0;
+    bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, buf.data(), (DWORD)buf.size(), &written, nullptr);
+    DWORD err = GetLastError();
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    if (!ok && !dev.WriteFailed)
+        GD_Log("HID: setting the lightbar failed, error %lu\n", err);
+    dev.WriteFailed = !ok;
+}
+
+void GD::HID::Update(double time)
 {
     for (auto& p : s_Devices)
     {
         HIDDevice& dev = *p;
+        uint8_t rgb[3];
+        for (int i = 0; i < 3; ++i)
+            rgb[i] = (uint8_t)(std::clamp(dev.Lightbar[i], 0.f, 1.f) * 255.f + 0.5f);
+        uint32_t want = 0xFF000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
+        // Picker drags change the colour every frame; write at most 20 times a second
+        if (want != dev.LightbarSent && time >= dev.NextWrite)
+        {
+            WriteLightbar(dev, rgb[0], rgb[1], rgb[2]);
+            dev.LightbarSent = want;
+            dev.LightbarSet = true;
+            dev.NextWrite = time + 0.05;
+        }
         // Drain what is queued, so we show the latest report
         for (int i = 0; i < 64 && dev.Handle != INVALID_HANDLE_VALUE; ++i)
         {
@@ -339,9 +416,9 @@ static std::string HexDump(const std::vector<uint8_t>& report)
 
 void GD::HID::CollectPads(std::vector<GD::PadSource>& out)
 {
-    for (const auto& p : s_Devices)
+    for (auto& p : s_Devices)
     {
-        const HIDDevice& dev = *p;
+        HIDDevice& dev = *p;
         GD::PadSource src;
         src.backend = "HID";
         src.label = "HID";
@@ -351,6 +428,9 @@ void GD::HID::CollectPads(std::vector<GD::PadSource>& out)
         src.hasPad = !dev.Report.empty();
         src.pad = dev.Pad;
         src.info = dev.Info;
+        src.lightbar = dev.Lightbar;
+        if (dev.LightbarSet)
+            src.pad.lightbar = IM_COL32(dev.LightbarSent >> 16 & 0xFF, dev.LightbarSent >> 8 & 0xFF, dev.LightbarSent & 0xFF, 255);
         src.rawText = dev.Kind + "\n" + HexDump(dev.Report);
         if (!src.connected)
             src.notes.push_back("Read failed, device closed");

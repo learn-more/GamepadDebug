@@ -49,6 +49,7 @@ namespace GD
         bool hasMotion = false;
         float gyro[3]{};                // deg/s, uncalibrated
         float accel[3]{};               // g, uncalibrated
+        uint32_t lightbar = 0;          // ImU32 colour we set, 0 when unknown
         bool pressed(PadButton b) const { return (buttons >> b) & 1; }
         int state(PadButton b) const { return (avail >> b) & 1 ? pressed(b) : 2; }   // 0 up, 1 down, 2 not reported
         bool hasAxis(PadAxis a) const { return (availAxes >> a) & 1; }
@@ -73,6 +74,7 @@ namespace GD
         RawInput raw;
         std::string info;               // extra line, e.g. battery
         std::string rawText;            // native state, when raw is unused
+        float* lightbar = nullptr;      // RGB 0..1 the source can send to the pad
         std::vector<std::string> notes;
     };
 
