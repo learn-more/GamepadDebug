@@ -512,17 +512,20 @@ namespace
             ImGui::InvisibleButton("rumble", ImVec2(r * 2, r * 2));
             ImGui::PopID();
             bool held = ImGui::IsItemActive();
+            bool hovered = ImGui::IsItemHovered();
             rumble[i] = held ? 0xFFFF : 0;
-            if (!held && !ImGui::IsItemHovered())
-                continue;
-            ImGui::SetTooltip(i ? "Hold for the high frequency (right) motor" : "Hold for the low frequency (left) motor");
-            c.dl->AddCircle(mid, r, held ? kWhite : kBtnLine, 0, c.line(held));
-            // Waves to the outside of the grip
+            if (hovered || held)
+            {
+                ImGui::SetTooltip(i ? "Hold for the high frequency (right) motor" : "Hold for the low frequency (left) motor");
+                c.dl->AddCircle(mid, r, held ? kWhite : kBtnLine, 0, c.line(held));
+            }
+            // Waves to the outside of the grip, faint until hovered
+            ImU32 col = held || hovered ? kWhite : kDim;
             for (int k = 1; k <= 3; ++k)
             {
                 float a = i ? 0.f : IM_PI;
                 c.dl->PathArcTo(mid, r * k / 4.f, a - 0.7f, a + 0.7f, 8);
-                c.dl->PathStroke(held ? kWhite : kDim, c.line(held));
+                c.dl->PathStroke(col, c.line(held));
             }
         }
     }
