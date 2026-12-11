@@ -264,8 +264,7 @@ namespace
     ImU32 LineCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kBtnLine; }
     ImU32 TextCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kDim; }
 
-    // Design space is 400 x 300
-    struct Canvas
+        struct Canvas
     {
         ImDrawList* dl;
         ImVec2 o;
@@ -282,10 +281,11 @@ namespace
         dl->AddText(font, size, ImVec2(center.x - (g->X0 + g->X1) / 2 + 0.5f, center.y - (g->Y0 + g->Y1) / 2 + 0.5f), col, text, text + 1);
     }
 
-    void Label(const Canvas& c, float x, float y, const char* text, ImU32 col, float align = 0.5f)
+    // units: font size in design units
+    void Label(const Canvas& c, float x, float y, const char* text, ImU32 col, float align = 0.5f, float units = 16.f)
     {
         ImFont* font = ImGui::GetFont();
-        float size = ImMax(11.f, 16.f * c.s);
+        float size = ImMax(10.f, units * c.s);
         if (text[1] == 0 && align == 0.5f)
             return Glyph(c.dl, font, size, c.p(x, y), col, text);
         ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
@@ -298,7 +298,7 @@ namespace
         c.dl->AddCircleFilled(c.p(x, y), r * c.s, FillCol(st));
         c.dl->AddCircle(c.p(x, y), r * c.s, LineCol(st), 0, c.line(st == 1));
         if (label && c.s > 0.5f)
-            Label(c, x, y, label, TextCol(st));
+            Label(c, x, y, label, TextCol(st), 0.5f, r * 1.4f);
     }
 
     void Pill(const Canvas& c, float x, float y, float w, float h, float rounding, int st, const char* label = nullptr)
@@ -306,17 +306,18 @@ namespace
         c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding * c.s);
         c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), LineCol(st), rounding * c.s, c.line(st == 1));
         if (label && c.s > 0.5f)
-            Label(c, x + w / 2, y + h / 2, label, TextCol(st));
+            Label(c, x + w / 2, y + h / 2, label, TextCol(st), 0.5f, h * 0.9f);
     }
 
-    void TriggerBar(const Canvas& c, float x, float y, float value, const char* label, bool labelLeft, bool na)
+    void TriggerBar(const Canvas& c, float x, float y, float w, float h, float value, const char* label, bool labelLeft, bool na)
     {
-        c.dl->AddRectFilled(c.p(x, y), c.p(x + 80, y + 10), na ? kBodyFill : kBtnFill, 2 * c.s);
+        float rounding = h / 2 * c.s;
+        c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), na ? kBodyFill : kBtnFill, rounding);
         if (value > 0.f && !na)
-            c.dl->AddRectFilled(c.p(x, y), c.p(x + 80 * ImMin(value, 1.f), y + 10), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2 * c.s);
-        c.dl->AddRect(c.p(x, y), c.p(x + 80, y + 10), na ? kNA : kBodyLine, 2 * c.s);
+            c.dl->AddRectFilled(c.p(x, y), c.p(x + w * ImMin(value, 1.f), y + h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), rounding);
+        c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), na ? kNA : kBodyLine, rounding);
         if (c.s > 0.5f)
-            Label(c, labelLeft ? x - 8 : x + 88, y + 5, label, na ? kNA : kDim, labelLeft ? 1.f : 0.f);
+            Label(c, labelLeft ? x - 6 : x + w + 6, y + h / 2, label, na ? kNA : kDim, labelLeft ? 1.f : 0.f, 13.f);
     }
 
     // pts: start point, then (control, control, end) triples
@@ -345,127 +346,125 @@ namespace
         ax = ImClamp(ax, -1.f, 1.f);
         ay = ImClamp(ay, -1.f, 1.f);
         bool moved = ax * ax + ay * ay > 0.24f * 0.24f;
-        float travel = r - 9.f;
-        c.dl->AddCircleFilled(c.p(x + ax * travel, y + ay * travel), 9.f * c.s, moved ? kWhite : kDim);
+        float dot = r * 0.33f;
+        c.dl->AddCircleFilled(c.p(x + ax * (r - dot), y + ay * (r - dot)), dot * c.s, moved ? kWhite : kDim);
     }
 
-    void Dpad(const Canvas& c, float x, float y, const PadState& pad)
+    // a: half the arm width, l: arm reach from the centre
+    void Dpad(const Canvas& c, float x, float y, float a, float l, const PadState& pad)
     {
         struct { float x0, y0, x1, y1; PadButton b; } arms[] = {
-            { -8, -21, 8, -8, PB_DpadUp }, { -8, 8, 8, 21, PB_DpadDown },
-            { -21, -8, -8, 8, PB_DpadLeft }, { 8, -8, 21, 8, PB_DpadRight },
+            { -a, -l, a, -a, PB_DpadUp }, { -a, a, a, l, PB_DpadDown },
+            { -l, -a, -a, a, PB_DpadLeft }, { a, -a, l, a, PB_DpadRight },
         };
-        c.dl->AddRectFilled(c.p(x - 8, y - 8), c.p(x + 8, y + 8), kBtnFill);
-        for (const auto& a : arms)
+        c.dl->AddRectFilled(c.p(x - a, y - a), c.p(x + a, y + a), kBtnFill);
+        for (const auto& arm : arms)
         {
-            int st = pad.state(a.b);
+            int st = pad.state(arm.b);
             bool on = st == 1;
-            c.dl->AddRectFilled(c.p(x + a.x0, y + a.y0), c.p(x + a.x1, y + a.y1), on ? kWhite : FillCol(st), 2 * c.s);
-            c.dl->AddRect(c.p(x + a.x0, y + a.y0), c.p(x + a.x1, y + a.y1), on ? kWhite : kBtnLine, 2 * c.s, c.line(false));
+            c.dl->AddRectFilled(c.p(x + arm.x0, y + arm.y0), c.p(x + arm.x1, y + arm.y1), on ? kWhite : FillCol(st), 2 * c.s);
+            c.dl->AddRect(c.p(x + arm.x0, y + arm.y0), c.p(x + arm.x1, y + arm.y1), on ? kWhite : LineCol(st), 2 * c.s, c.line(false));
         }
     }
 
+    // Design space is 400 x 212: shoulders sit on the body, grips stop below the sticks
+    const float kPadHeight = 214.f;
     const float kXboxBody[] = {
         200, 44,
         240, 44, 270, 32, 310, 36,      // top dips between the bumpers
         350, 40, 372, 62, 384, 96,
-        396, 130, 404, 180, 400, 220,   // right grip outer
-        396, 262, 384, 294, 360, 294,   // grip tip
-        338, 294, 330, 270, 318, 246,   // grip inner
-        306, 224, 296, 212, 282, 206,
-        262, 198, 138, 198, 118, 206,   // bottom middle, below sticks and D-pad
-        104, 212, 94, 224, 82, 246,
-        70, 270, 62, 294, 40, 294,
-        16, 294, 4, 262, 0, 220,
-        -4, 180, 4, 130, 16, 96,
+        394, 124, 398, 160, 394, 186,   // right grip outer
+        390, 206, 366, 212, 350, 200,   // grip tip
+        338, 190, 326, 172, 300, 166,   // grip inner
+        262, 160, 138, 160, 100, 166,   // bottom middle
+        74, 172, 62, 190, 50, 200,
+        34, 212, 10, 206, 6, 186,
+        2, 160, 6, 124, 16, 96,
         28, 62, 50, 40, 90, 36,
         130, 32, 160, 44, 200, 44,
     };
     const float kPlayStationBody[] = {
         200, 44,
-        260, 44, 320, 40, 350, 46,      // flat top
-        372, 50, 382, 68, 386, 92,      // squarer shoulders
-        392, 130, 396, 180, 398, 230,   // right grip outer, long and upright
-        400, 272, 392, 298, 368, 298,   // grip tip
-        346, 298, 340, 276, 334, 252,   // grip inner
-        328, 230, 322, 214, 310, 206,
-        290, 196, 110, 196, 90, 206,    // bottom middle
-        78, 214, 72, 230, 66, 252,
-        60, 276, 54, 298, 32, 298,
-        8, 298, 0, 272, 2, 230,
-        4, 180, 8, 130, 14, 92,
-        18, 68, 28, 50, 50, 46,
-        80, 40, 140, 44, 200, 44,
+        250, 44, 300, 42, 330, 46,      // flat top
+        368, 52, 386, 74, 388, 104,     // rounded shoulder
+        394, 134, 396, 164, 394, 188,   // right grip outer
+        392, 208, 366, 214, 352, 202,   // grip tip
+        340, 192, 330, 176, 310, 170,   // grip inner
+        286, 164, 114, 164, 90, 170,    // bottom middle
+        70, 176, 60, 192, 48, 202,
+        34, 214, 8, 208, 6, 188,
+        4, 164, 6, 134, 12, 104,
+        14, 74, 32, 52, 70, 46,
+        100, 42, 150, 44, 200, 44,
     };
 
     void DrawXbox(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 70, 2, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 250, 2, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 72, 20, 76, 14, 7, pad.state(PB_LeftShoulder), "LB");
-        Pill(c, 252, 20, 76, 14, 7, pad.state(PB_RightShoulder), "RB");
+        TriggerBar(c, 70, 4, 70, 9, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 260, 4, 70, 9, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
+        Pill(c, 74, 18, 62, 13, 6.5f, pad.state(PB_LeftShoulder), "LB");
+        Pill(c, 264, 18, 62, 13, 6.5f, pad.state(PB_RightShoulder), "RB");
         Body(c, kXboxBody, IM_ARRAYSIZE(kXboxBody));
-        Stick(c, 110, 105, 28, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
-        Stick(c, 245, 165, 28, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
-        Dpad(c, 155, 165, pad);
+        Stick(c, 110, 96, 24, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
+        Stick(c, 250, 132, 24, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
+        Dpad(c, 152, 132, 7, 18, pad);
 
         int guide = pad.state(PB_Guide);
-        Round(c, 200, 72, 13, guide);
+        Round(c, 200, 66, 11, guide);
         if (c.s > 0.5f)
-        {
-            Glyph(c.dl, ImGui::GetIO().Fonts->Fonts[1], 20.f * c.s, c.p(200, 72), TextCol(guide), CF_ICON_XBOX);
-        }
-        Pill(c, 163, 99, 16, 10, 5, pad.state(PB_Back));
-        Pill(c, 221, 99, 16, 10, 5, pad.state(PB_Start));
-        Round(c, 290, 80, 12, pad.state(PB_Y), "Y");
-        Round(c, 266, 104, 12, pad.state(PB_X), "X");
-        Round(c, 314, 104, 12, pad.state(PB_B), "B");
-        Round(c, 290, 128, 12, pad.state(PB_A), "A");
+            Glyph(c.dl, ImGui::GetIO().Fonts->Fonts[1], 17.f * c.s, c.p(200, 66), TextCol(guide), CF_ICON_XBOX);
+        Pill(c, 161, 88, 14, 8, 4, pad.state(PB_Back));
+        Pill(c, 225, 88, 14, 8, 4, pad.state(PB_Start));
+        Round(c, 290, 75, 10, pad.state(PB_Y), "Y");
+        Round(c, 269, 96, 10, pad.state(PB_X), "X");
+        Round(c, 311, 96, 10, pad.state(PB_B), "B");
+        Round(c, 290, 117, 10, pad.state(PB_A), "A");
     }
 
     void DrawPlayStation(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 60, 2, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 260, 2, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 62, 22, 76, 14, 5, pad.state(PB_LeftShoulder), "L1");
-        Pill(c, 262, 22, 76, 14, 5, pad.state(PB_RightShoulder), "R1");
+        TriggerBar(c, 56, 4, 70, 9, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 274, 4, 70, 9, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
+        Pill(c, 60, 20, 62, 13, 5, pad.state(PB_LeftShoulder), "L1");
+        Pill(c, 278, 20, 62, 13, 5, pad.state(PB_RightShoulder), "R1");
         Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody));
 
-        Pill(c, 148, 50, 104, 62, 6, pad.state(PB_Touchpad));
-        c.dl->AddRectFilled(c.p(160, 50), c.p(240, 53), kLightBar, 1.5f * c.s);
-        Pill(c, 118, 64, 9, 16, 4, pad.state(PB_Back));
-        Pill(c, 273, 64, 9, 16, 4, pad.state(PB_Start));
-        Dpad(c, 95, 110, pad);
+        Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
+        c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
+        Pill(c, 120, 58, 8, 14, 4, pad.state(PB_Back));
+        Pill(c, 272, 58, 8, 14, 4, pad.state(PB_Start));
+        Dpad(c, 92, 100, 7, 18, pad);
 
+        const float sp = 21, r = 10, k = r * 0.45f;
         struct { float x, y; PadButton b; } face[] = {
-            { 305, 86, PB_Y }, { 281, 110, PB_X }, { 329, 110, PB_B }, { 305, 134, PB_A },
+            { 308, 100 - sp, PB_Y }, { 308 - sp, 100, PB_X }, { 308 + sp, 100, PB_B }, { 308, 100 + sp, PB_A },
         };
         for (const auto& f : face)
         {
             int on = pad.state(f.b);
-            Round(c, f.x, f.y, 12, on);
+            Round(c, f.x, f.y, r, on);
             ImU32 col = TextCol(on);
             float th = 1.5f * ImMax(c.s, 0.5f);
             switch (f.b)
             {
             case PB_Y:
-                c.dl->AddTriangle(c.p(f.x, f.y - 6), c.p(f.x + 6, f.y + 5), c.p(f.x - 6, f.y + 5), col, th);
+                c.dl->AddTriangle(c.p(f.x, f.y - k), c.p(f.x + k, f.y + k * 0.8f), c.p(f.x - k, f.y + k * 0.8f), col, th);
                 break;
             case PB_X:
-                c.dl->AddRect(c.p(f.x - 5, f.y - 5), c.p(f.x + 5, f.y + 5), col, 0.f, th);
+                c.dl->AddRect(c.p(f.x - k, f.y - k), c.p(f.x + k, f.y + k), col, 0.f, th);
                 break;
             case PB_B:
-                c.dl->AddCircle(c.p(f.x, f.y), 5.5f * c.s, col, 0, th);
+                c.dl->AddCircle(c.p(f.x, f.y), k * c.s, col, 0, th);
                 break;
             default:
-                c.dl->AddLine(c.p(f.x - 5, f.y - 5), c.p(f.x + 5, f.y + 5), col, th);
-                c.dl->AddLine(c.p(f.x + 5, f.y - 5), c.p(f.x - 5, f.y + 5), col, th);
+                c.dl->AddLine(c.p(f.x - k, f.y - k), c.p(f.x + k, f.y + k), col, th);
+                c.dl->AddLine(c.p(f.x + k, f.y - k), c.p(f.x - k, f.y + k), col, th);
                 break;
             }
         }
-        Stick(c, 150, 160, 26, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
-        Stick(c, 250, 160, 26, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
-        Round(c, 200, 140, 9, pad.state(PB_Guide));
+        Stick(c, 152, 138, 22, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
+        Stick(c, 248, 138, 22, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
+        Round(c, 200, 122, 7, pad.state(PB_Guide));
     }
 
     void DrawPad(bool playstation, const PadState& pad, float width)
@@ -475,7 +474,7 @@ namespace
             DrawPlayStation(c, pad);
         else
             DrawXbox(c, pad);
-        ImGui::Dummy(ImVec2(width, 302.f * c.s));
+        ImGui::Dummy(ImVec2(width, kPadHeight * c.s));
     }
 
     // No mapping: show what the joystick reports
@@ -563,18 +562,20 @@ namespace
         return text;
     }
 
-    void PadStats(const PadSource& src, bool playstation)
+    // column: one value per line, for the stats beside the drawing
+    void PadStats(const PadSource& src, bool playstation, bool column)
     {
         const PadState& p = src.pad;
+        auto next = [column]() { if (!column) ImGui::SameLine(0, 20); };
         ImGui::TextDisabled("LS"); ImGui::SameLine(); ImGui::Text("%+.2f, %+.2f", p.axes[PA_LeftX], p.axes[PA_LeftY]);
-        ImGui::SameLine(0, 20);
+        next();
         ImGui::TextDisabled("RS"); ImGui::SameLine(); ImGui::Text("%+.2f, %+.2f", p.axes[PA_RightX], p.axes[PA_RightY]);
         ImGui::TextDisabled(playstation ? "L2" : "LT"); ImGui::SameLine(); ImGui::Text("%.2f", p.axes[PA_LeftTrigger]);
         ImGui::SameLine(0, 20);
         ImGui::TextDisabled(playstation ? "R2" : "RT"); ImGui::SameLine(); ImGui::Text("%.2f", p.axes[PA_RightTrigger]);
         if (!src.info.empty())
         {
-            ImGui::SameLine(0, 20);
+            next();
             ImGui::TextDisabled("%s", src.info.c_str());
         }
     }
@@ -602,7 +603,7 @@ static bool ToggleButton(const char* label, bool active)
     return pressed;
 }
 
-void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
+float GD::Controllers::RenderFrame(std::vector<PadSource>& sources, float maxHeight)
 {
     std::vector<Card> cards;
     std::string disconnected;
@@ -673,12 +674,18 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
 
     const ImGuiStyle& style = ImGui::GetStyle();
     float avail = ImGui::GetContentRegionAvail().x;
-    float availY = ImGui::GetContentRegionAvail().y;
-    float textLines = ImGui::GetTextLineHeightWithSpacing() * 5 + ImGui::GetFrameHeightWithSpacing() * 2 + style.FramePadding.y * 2;
+    // Lay out against the largest height we may get, then report what was used, so the size cannot feed back
+    float availY = maxHeight - ImGui::GetCursorPosY() - style.WindowPadding.y;
+    const float natural = ImGui::GetFontSize() * 30.f;     // past this the drawing only costs space
+    float header = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + style.FramePadding.y * 2 + style.ItemSpacing.y;
+    float below = ImGui::GetTextLineHeightWithSpacing() * 4;   // stats, raw input, a note
+    const float sideMin = 240.f;                                // stats column beside the drawing
+    const float aspect = 400.f / kPadHeight;
     int cardCount = ImMax((int)cards.size(), 1);
 
-    // Pick the column count that gives the largest drawing within the window
+    // Pick the column count and stats placement that give the largest drawing within the window
     int columns = 1;
+    bool beside = false;
     float width = avail, maxDrawWidth = 140.f;
     if (s_Compact)
     {
@@ -687,18 +694,28 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
     }
     else
     {
-        float best = -1.f;
+        float best = -1.f, bestTotal = FLT_MAX;
         for (int cols = 1; cols <= cardCount; ++cols)
         {
             int rows = (cardCount + cols - 1) / cols;
             float w = (float)(int)((avail - style.ItemSpacing.x * (cols - 1)) / cols);
             float rowHeight = (availY - style.ItemSpacing.y * (rows - 1)) / rows;
-            float draw = ImMin(w - style.FramePadding.x * 2, (rowHeight - textLines) * 400.f / 302.f);
-            if (draw > best + 1.f)
+            float inner = w - style.FramePadding.x * 2;
+            float stacked = ImMin(inner, (rowHeight - header - below) * aspect);
+            float side = ImMin(ImMin(inner - sideMin - style.ItemSpacing.x, inner * 0.62f), (rowHeight - header) * aspect);
+            stacked = ImMin(stacked, natural);
+            side = ImMin(side, natural);
+            float draw = ImMax(stacked, side);
+            bool sideBySide = side >= stacked - 1.f;    // same size: beside is shorter
+            float total = rows * (header + draw / aspect + (sideBySide ? 0.f : below));
+            // Largest drawing first, then the least height
+            if (draw > best + 1.f || (draw > best - 1.f && total < bestTotal))
             {
                 best = draw;
+                bestTotal = total;
                 columns = cols;
                 width = w;
+                beside = sideBySide;
             }
         }
         maxDrawWidth = ImMax(140.f, best);
@@ -770,9 +787,18 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
         float drawWidth = ImMin(inner, maxDrawWidth);
         if (selected->hasPad)
         {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (inner - drawWidth) / 2);
-            DrawPad(playstation, selected->pad, drawWidth);
-            PadStats(*selected, playstation);
+            if (beside)
+            {
+                DrawPad(playstation, selected->pad, drawWidth);
+                ImGui::SameLine();
+                ImGui::BeginGroup();
+            }
+            else
+            {
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (inner - drawWidth) / 2);
+                DrawPad(playstation, selected->pad, drawWidth);
+            }
+            PadStats(*selected, playstation, beside);
 
             std::string missing;
             for (int b = 0; b <= PB_DpadRight; ++b)
@@ -800,10 +826,14 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
             ImGui::TextWrapped("%s", RawText(*selected).c_str());
             ImGui::TreePop();
         }
+        if (beside && selected->hasPad)
+            ImGui::EndGroup();
         ImGui::EndChild();
         ImGui::PopID();
         ImGui::PopID();
     }
 
+    float used = ImGui::GetCursorPosY() - style.ItemSpacing.y + style.WindowPadding.y;
     ImGui::End();
+    return used;
 }

@@ -14,6 +14,7 @@
 #include "modules/gd_Controllers.h"
 #include "fonts/sourcecodepro.h"
 #include "fonts/cf_xbox_one.h"
+#include <algorithm>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +39,7 @@ static Backend s_Backends[] = {
 };
 
 static bool s_PerBackend = false;
+static float s_ControllersHeight = 0.f;     // last frame's, the log gets the rest
 
 static void SetBackendEnabled(Backend& backend, bool enabled)
 {
@@ -155,9 +157,12 @@ void GD_Frame()
         for (auto& backend : s_Backends)
             if (backend.enabled)
                 backend.CollectPads(sources);
+        float maxHeight = split_height.y;
+        if (!GD_LogCollapsed() && s_ControllersHeight > 0.f)
+            split_height.y = std::min(maxHeight, s_ControllersHeight);
         ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
         ImGui::SetNextWindowSize(split_height, ImGuiCond_Always);
-        GD::Controllers::RenderFrame(sources);
+        s_ControllersHeight = GD::Controllers::RenderFrame(sources, maxHeight);
     }
     else if (enabledCount)
     {
