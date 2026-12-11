@@ -264,7 +264,7 @@ namespace
     ImU32 LineCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kBtnLine; }
     ImU32 TextCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kDim; }
 
-    // Design space is 400 x 260
+    // Design space is 400 x 300
     struct Canvas
     {
         ImDrawList* dl;
@@ -369,13 +369,15 @@ namespace
         200, 44,
         240, 44, 270, 32, 310, 36,      // top dips between the bumpers
         350, 40, 372, 62, 384, 96,
-        396, 130, 404, 190, 398, 222,   // right grip outer
-        392, 252, 360, 262, 342, 246,   // grip tip
-        326, 232, 310, 214, 290, 206,   // grip inner
-        262, 198, 138, 198, 110, 206,   // bottom middle, below sticks and D-pad
-        90, 214, 74, 232, 58, 246,
-        40, 262, 8, 252, 2, 222,
-        -4, 190, 4, 130, 16, 96,
+        396, 130, 404, 180, 400, 220,   // right grip outer
+        396, 262, 384, 294, 360, 294,   // grip tip
+        338, 294, 330, 270, 318, 246,   // grip inner
+        306, 224, 296, 212, 282, 206,
+        262, 198, 138, 198, 118, 206,   // bottom middle, below sticks and D-pad
+        104, 212, 94, 224, 82, 246,
+        70, 270, 62, 294, 40, 294,
+        16, 294, 4, 262, 0, 220,
+        -4, 180, 4, 130, 16, 96,
         28, 62, 50, 40, 90, 36,
         130, 32, 160, 44, 200, 44,
     };
@@ -383,13 +385,15 @@ namespace
         200, 44,
         260, 44, 320, 40, 350, 46,      // flat top
         372, 50, 382, 68, 386, 92,      // squarer shoulders
-        392, 130, 398, 180, 400, 222,   // right grip outer, long and upright
-        402, 254, 372, 266, 352, 252,   // grip tip
-        338, 242, 326, 222, 314, 208,   // grip inner
-        290, 196, 110, 196, 86, 208,    // bottom middle
-        74, 222, 62, 242, 48, 252,
-        28, 266, -2, 254, 0, 222,
-        2, 180, 8, 130, 14, 92,
+        392, 130, 396, 180, 398, 230,   // right grip outer, long and upright
+        400, 272, 392, 298, 368, 298,   // grip tip
+        346, 298, 340, 276, 334, 252,   // grip inner
+        328, 230, 322, 214, 310, 206,
+        290, 196, 110, 196, 90, 206,    // bottom middle
+        78, 214, 72, 230, 66, 252,
+        60, 276, 54, 298, 32, 298,
+        8, 298, 0, 272, 2, 230,
+        4, 180, 8, 130, 14, 92,
         18, 68, 28, 50, 50, 46,
         80, 40, 140, 44, 200, 44,
     };
@@ -471,7 +475,7 @@ namespace
             DrawPlayStation(c, pad);
         else
             DrawXbox(c, pad);
-        ImGui::Dummy(ImVec2(width, 262.f * c.s));
+        ImGui::Dummy(ImVec2(width, 302.f * c.s));
     }
 
     // No mapping: show what the joystick reports
@@ -689,7 +693,7 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
             int rows = (cardCount + cols - 1) / cols;
             float w = (float)(int)((avail - style.ItemSpacing.x * (cols - 1)) / cols);
             float rowHeight = (availY - style.ItemSpacing.y * (rows - 1)) / rows;
-            float draw = ImMin(w - style.FramePadding.x * 2, (rowHeight - textLines) * 400.f / 262.f);
+            float draw = ImMin(w - style.FramePadding.x * 2, (rowHeight - textLines) * 400.f / 302.f);
             if (draw > best + 1.f)
             {
                 best = draw;
