@@ -1,6 +1,6 @@
 // PROJECT:     Gamepad Debug
 // LICENSE:     MIT (https://spdx.org/licenses/MIT.html)
-// PURPOSE:     Read PlayStation controllers through their raw HID input reports
+// PURPOSE:     Read controllers through their raw HID input reports: PlayStation pads natively, others via their report descriptor
 // COPYRIGHT:   Copyright 2025 Mark Jansen <mark.jansen@reactos.org>
 
 #include "gd_win32.h"
@@ -23,11 +23,27 @@ struct MotionCalibration
     bool fromPad = false;
 };
 
+// One input value from the report descriptor, with the last raw value seen
+struct HIDValue
+{
+    USAGE Page, Usage;
+    LONG Min, Max;
+    USHORT Bits;
+    LONG Raw = 0;
+    bool Seen = false;
+};
+
 struct HIDDevice
 {
     std::string Path;
     uint16_t Vid = 0, Pid = 0;
     bool DualSense = false;
+    bool Generic = false;                   // not a PlayStation pad: decoded through the HID parser
+    PHIDP_PREPARSED_DATA Preparsed = nullptr;
+    std::vector<HIDValue> Values;           // axes in usage order, then hats, then anything else
+    std::vector<USAGE> Buttons;             // button page usages, sorted
+    std::vector<uint8_t> ButtonState;
+    ~HIDDevice() { if (Preparsed) HidD_FreePreparsedData(Preparsed); }
     HANDLE Handle = INVALID_HANDLE_VALUE;
     OVERLAPPED Overlapped{};
     bool Pending = false;
@@ -233,6 +249,102 @@ static void Close(HIDDevice& dev)
     dev.Handle = INVALID_HANDLE_VALUE;
 }
 
+// Axes first in usage order (X, Y, Z, Rx, Ry, Rz, slider, dial, wheel), like DirectInput and so SDL mappings
+static int ValueOrder(const HIDValue& v)
+{
+    if (v.Page == HID_USAGE_PAGE_GENERIC && v.Usage >= HID_USAGE_GENERIC_X && v.Usage <= HID_USAGE_GENERIC_WHEEL)
+        return v.Usage - HID_USAGE_GENERIC_X;
+    if (v.Page == HID_USAGE_PAGE_GENERIC && v.Usage == HID_USAGE_GENERIC_HATSWITCH)
+        return 0x100;
+    return 0x200 + v.Page * 0x10000 + v.Usage;
+}
+
+static bool IsAxis(const HIDValue& v) { return ValueOrder(v) < 0x100; }
+static bool IsHat(const HIDValue& v) { return ValueOrder(v) == 0x100; }
+
+static void ReadDescriptor(HIDDevice& dev, const HIDP_CAPS& caps)
+{
+    std::vector<HIDP_VALUE_CAPS> vcaps(caps.NumberInputValueCaps);
+    USHORT n = (USHORT)vcaps.size();
+    if (n && HidP_GetValueCaps(HidP_Input, vcaps.data(), &n, dev.Preparsed) == HIDP_STATUS_SUCCESS)
+    {
+        for (USHORT i = 0; i < n; ++i)
+        {
+            const auto& c = vcaps[i];
+            USAGE first = c.IsRange ? c.Range.UsageMin : c.NotRange.Usage;
+            USAGE last = c.IsRange ? c.Range.UsageMax : c.NotRange.Usage;
+            for (USAGE u = first; u <= last && u >= first; ++u)
+            {
+                HIDValue v{ c.UsagePage, u, c.LogicalMin, c.LogicalMax, c.BitSize };
+                // A max that overflowed the signed field means an unsigned range
+                if (v.Max < v.Min && v.Bits < 32)
+                    v.Min = 0, v.Max = (LONG)((1u << v.Bits) - 1);
+                dev.Values.push_back(v);
+            }
+        }
+        std::stable_sort(dev.Values.begin(), dev.Values.end(), [](const HIDValue& a, const HIDValue& b) { return ValueOrder(a) < ValueOrder(b); });
+    }
+
+    std::vector<HIDP_BUTTON_CAPS> bcaps(caps.NumberInputButtonCaps);
+    n = (USHORT)bcaps.size();
+    if (n && HidP_GetButtonCaps(HidP_Input, bcaps.data(), &n, dev.Preparsed) == HIDP_STATUS_SUCCESS)
+    {
+        for (USHORT i = 0; i < n; ++i)
+        {
+            const auto& c = bcaps[i];
+            if (c.UsagePage != HID_USAGE_PAGE_BUTTON)
+                continue;
+            USAGE first = c.IsRange ? c.Range.UsageMin : c.NotRange.Usage;
+            USAGE last = c.IsRange ? c.Range.UsageMax : c.NotRange.Usage;
+            for (USAGE u = first; u <= last && u >= first; ++u)
+                dev.Buttons.push_back(u);
+        }
+        std::sort(dev.Buttons.begin(), dev.Buttons.end());
+        dev.Buttons.erase(std::unique(dev.Buttons.begin(), dev.Buttons.end()), dev.Buttons.end());
+    }
+    dev.ButtonState.assign(dev.Buttons.size(), 0);
+}
+
+static void ParseGeneric(HIDDevice& dev)
+{
+    PCHAR report = (PCHAR)dev.Report.data();
+    ULONG len = (ULONG)dev.Report.size();
+    for (auto& v : dev.Values)
+    {
+        ULONG raw;
+        // Values in another report id keep their last state
+        if (HidP_GetUsageValue(HidP_Input, v.Page, 0, v.Usage, &raw, dev.Preparsed, report, len) != HIDP_STATUS_SUCCESS)
+            continue;
+        LONG value = (LONG)raw;
+        if (v.Min < 0 && v.Bits < 32 && (raw >> (v.Bits - 1)) & 1)
+            value = (LONG)(raw | ~((1u << v.Bits) - 1));    // sign extend
+        v.Raw = value;
+        v.Seen = true;
+    }
+
+    std::vector<USAGE> down(dev.Buttons.size() + 1);
+    ULONG count = (ULONG)down.size();
+    if (HidP_GetUsages(HidP_Input, HID_USAGE_PAGE_BUTTON, 0, down.data(), &count, dev.Preparsed, report, len) == HIDP_STATUS_SUCCESS)
+    {
+        std::fill(dev.ButtonState.begin(), dev.ButtonState.end(), 0);
+        for (ULONG i = 0; i < count; ++i)
+        {
+            auto it = std::lower_bound(dev.Buttons.begin(), dev.Buttons.end(), down[i]);
+            if (it != dev.Buttons.end() && *it == down[i])
+                dev.ButtonState[it - dev.Buttons.begin()] = 1;
+        }
+    }
+    dev.Kind = "Report descriptor";
+}
+
+static const char* UsageName(const HIDValue& v)
+{
+    static const char* names[] = { "X", "Y", "Z", "Rx", "Ry", "Rz", "Slider", "Dial", "Wheel", "Hat" };
+    if (v.Page == HID_USAGE_PAGE_GENERIC && v.Usage >= HID_USAGE_GENERIC_X && v.Usage <= HID_USAGE_GENERIC_HATSWITCH)
+        return names[v.Usage - HID_USAGE_GENERIC_X];
+    return nullptr;
+}
+
 static void Open(const char* path)
 {
     // Shared and read only, so DirectInput and others keep the device
@@ -240,20 +352,30 @@ static void Open(const char* path)
     if (h == INVALID_HANDLE_VALUE)
         return;
     HIDD_ATTRIBUTES attr{ sizeof(attr) };
-    if (!HidD_GetAttributes(h, &attr) || !IsSupported(attr.VendorID, attr.ProductID))
+    PHIDP_PREPARSED_DATA pp = nullptr;
+    HIDP_CAPS caps{};
+    if (!HidD_GetAttributes(h, &attr) || !HidD_GetPreparsedData(h, &pp) || HidP_GetCaps(pp, &caps) != HIDP_STATUS_SUCCESS)
     {
+        if (pp)
+            HidD_FreePreparsedData(pp);
+        CloseHandle(h);
+        return;
+    }
+    bool playstation = IsSupported(attr.VendorID, attr.ProductID);
+    bool controller = caps.UsagePage == HID_USAGE_PAGE_GENERIC &&
+        (caps.Usage == HID_USAGE_GENERIC_JOYSTICK || caps.Usage == HID_USAGE_GENERIC_GAMEPAD || caps.Usage == HID_USAGE_GENERIC_MULTI_AXIS_CONTROLLER);
+    if (!playstation && !controller)
+    {
+        HidD_FreePreparsedData(pp);
         CloseHandle(h);
         return;
     }
 
     auto dev = std::make_unique<HIDDevice>();
-    PHIDP_PREPARSED_DATA pp;
-    HIDP_CAPS caps{};
-    if (HidD_GetPreparsedData(h, &pp))
-    {
-        HidP_GetCaps(pp, &caps);
-        HidD_FreePreparsedData(pp);
-    }
+    dev->Preparsed = pp;
+    dev->Generic = !playstation;
+    if (dev->Generic)
+        ReadDescriptor(*dev, caps);
     dev->Path = path;
     dev->Vid = attr.VendorID;
     dev->Pid = attr.ProductID;
@@ -264,8 +386,20 @@ static void Open(const char* path)
     dev->Buffer.resize(std::max<USHORT>(caps.InputReportByteLength, 64));
     dev->Overlapped.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     dev->Kind = "Waiting for a report";
-    GD_Log("HID: %s %04X:%04X, %u byte reports\n", GetDeviceType(dev->Vid, dev->Pid).c_str(), dev->Vid, dev->Pid, dev->ReportLength);
-    ReadCalibration(*dev, caps.FeatureReportByteLength);
+    GD_Log("HID: %s %04X:%04X, %u byte reports%s\n", GetDeviceType(dev->Vid, dev->Pid).c_str(), dev->Vid, dev->Pid, dev->ReportLength,
+        dev->Generic ? ", decoded from its report descriptor" : "");
+    if (!dev->Generic)
+        ReadCalibration(*dev, caps.FeatureReportByteLength);
+    else
+    {
+        // Some devices (the Xbox HID layer) only send reports on change; ask for the current state
+        std::vector<uint8_t> buf(caps.InputReportByteLength);
+        if (!buf.empty() && HidD_GetInputReport(dev->Handle, buf.data(), (ULONG)buf.size()))
+        {
+            dev->Report = buf;
+            ParseGeneric(*dev);
+        }
+    }
     s_Devices.push_back(std::move(dev));
 }
 
@@ -362,7 +496,7 @@ void GD::HID::Update(double time)
             rgb[i] = (uint8_t)(std::clamp(dev.Lightbar[i], 0.f, 1.f) * 255.f + 0.5f);
         uint32_t want = 0xFF000000u | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
         // Picker drags change the colour every frame; write at most 20 times a second
-        if (want != dev.LightbarSent && time >= dev.NextWrite)
+        if (!dev.Generic && want != dev.LightbarSent && time >= dev.NextWrite)
         {
             WriteLightbar(dev, rgb[0], rgb[1], rgb[2]);
             dev.LightbarSent = want;
@@ -396,7 +530,10 @@ void GD::HID::Update(double time)
             if (n)
             {
                 dev.Report.assign(dev.Buffer.begin(), dev.Buffer.begin() + n);
-                Parse(dev);
+                if (dev.Generic)
+                    ParseGeneric(dev);
+                else
+                    Parse(dev);
             }
         }
     }
@@ -425,6 +562,40 @@ void GD::HID::CollectPads(std::vector<GD::PadSource>& out)
         src.vid = dev.Vid;
         src.pid = dev.Pid;
         src.connected = dev.Handle != INVALID_HANDLE_VALUE;
+        if (dev.Generic)
+        {
+            // Raw joystick data; the controller view applies the SDL mapping, like for DirectInput
+            std::string text = dev.Kind + "\n";
+            char line[96];
+            for (const auto& v : dev.Values)
+            {
+                // Nothing seen yet: centred
+                if (IsAxis(v))
+                    src.raw.axes.push_back(v.Seen && v.Max > v.Min ? (v.Raw - v.Min) * 2.f / (v.Max - v.Min) - 1.f : 0.f);
+                else if (IsHat(v))
+                {
+                    LONG steps = v.Max - v.Min + 1;
+                    bool centred = !v.Seen || v.Raw < v.Min || v.Raw > v.Max || steps <= 0;
+                    src.raw.hats.push_back(GD::PovToHat(centred ? 36000u : (uint32_t)((v.Raw - v.Min) * 36000 / steps)));
+                }
+                const char* name = UsageName(v);
+                if (name)
+                    StringCchPrintfA(line, _countof(line), "%s: %ld (%ld..%ld)\n", name, v.Raw, v.Min, v.Max);
+                else
+                    StringCchPrintfA(line, _countof(line), "Page %02X usage %02X: %ld (%ld..%ld)\n", v.Page, v.Usage, v.Raw, v.Min, v.Max);
+                text += line;
+            }
+            src.raw.buttons = dev.ButtonState;
+            text += "Buttons:";
+            for (size_t i = 0; i < dev.Buttons.size(); ++i)
+                if (dev.ButtonState[i])
+                    text += " " + std::to_string(dev.Buttons[i]);
+            src.rawText = text + "\n" + HexDump(dev.Report);
+            StringCchPrintfA(line, _countof(line), "%u axes, %u hats, %u buttons in the descriptor", (UINT)src.raw.axes.size(), (UINT)src.raw.hats.size(), (UINT)src.raw.buttons.size());
+            src.info = line;
+            out.push_back(std::move(src));
+            continue;
+        }
         src.hasPad = !dev.Report.empty();
         src.pad = dev.Pad;
         src.info = dev.Info;
@@ -451,9 +622,28 @@ void GD::HID::RenderFrame()
         ImGui::Text("%s %04X:%04X", GetDeviceType(dev.Vid, dev.Pid).c_str(), dev.Vid, dev.Pid);
         ImGui::TextWrapped("%s", dev.Path.c_str());
         ImGui::Text("%s, %u byte reports", dev.Kind.c_str(), dev.ReportLength);
+        for (const auto& v : dev.Values)
+        {
+            if (const char* name = UsageName(v))
+                ImGui::Text("%s: %ld (%ld..%ld)", name, v.Raw, v.Min, v.Max);
+            else
+                ImGui::Text("Page %02X usage %02X: %ld (%ld..%ld)", v.Page, v.Usage, v.Raw, v.Min, v.Max);
+        }
+        if (dev.Generic)
+        {
+            ImGui::Text("Buttons:");
+            for (size_t i = 0; i < dev.Buttons.size(); ++i)
+            {
+                ImGui::SameLine();
+                if (dev.ButtonState[i])
+                    ImGui::Text("%u", dev.Buttons[i]);
+                else
+                    ImGui::TextDisabled("%u", dev.Buttons[i]);
+            }
+        }
         if (!dev.Info.empty())
             ImGui::TextUnformatted(dev.Info.c_str());
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 2 && !dev.Generic; ++i)
         {
             if (dev.Pad.touchDown & (1 << i))
                 ImGui::Text("Touch %d: %.3f, %.3f", i, dev.Pad.touch[i][0], dev.Pad.touch[i][1]);
@@ -471,7 +661,7 @@ void GD::HID::RenderFrame()
         ImGui::PopID();
     }
     if (s_Devices.empty())
-        ImGui::TextDisabled("No DualShock 4 or DualSense found");
+        ImGui::TextDisabled("No HID controllers found");
 
     ImGui::End();
 }

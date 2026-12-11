@@ -1,6 +1,6 @@
 // PROJECT:     Gamepad Debug
 // LICENSE:     MIT (https://spdx.org/licenses/MIT.html)
-// PURPOSE:     Read PlayStation controllers through their raw HID input reports
+// PURPOSE:     Read controllers through their raw HID input reports
 // COPYRIGHT:   Copyright 2025 Mark Jansen <mark.jansen@reactos.org>
 
 
