@@ -14,6 +14,7 @@
 #include "modules/gd_Controllers.h"
 #include "fonts/sourcecodepro.h"
 #include "fonts/cf_xbox_one.h"
+#include "fonts/cf_ps4.h"
 #include <algorithm>
 #include <stdlib.h>
 #include <string.h>
@@ -209,6 +210,7 @@ void GD_Init()
         if (backend.enabled)
             backend.Init();
     CF_AddFont(io.Fonts);
+    CF_AddFontPS4(io.Fonts);    // Fonts[2]
 }
 
 void GD_Shutdown()

@@ -7,6 +7,7 @@
 #include "gd_log.h"
 #include "resource.h"
 #include "fonts/cf_xbox_one.h"
+#include "fonts/cf_ps4.h"
 #include "modules/gd_Controllers.h"
 #include "modules/gd_XInput.h"
 #include "imgui.h"
@@ -306,6 +307,15 @@ namespace
             Label(c, x, y, label, TextCol(st), 0.5f, r * 1.4f);
     }
 
+    // PS font glyph that brings its own outline, scaled so its ink is h design units tall
+    void FontButton(const Canvas& c, float x, float y, float h, int st, const char* ch)
+    {
+        ImFont* font = ImGui::GetIO().Fonts->Fonts[2];
+        const ImFontGlyph* g = font->GetFontBaked(32.f)->FindGlyph((ImWchar)ch[0]);
+        float size = 32.f * h * c.s / ImMax(g->Y1 - g->Y0, 1.f);
+        Glyph(c.dl, font, size, c.p(x, y), TextCol(st), ch);
+    }
+
     void Pill(const Canvas& c, float x, float y, float w, float h, float rounding, int st, const char* label = nullptr)
     {
         c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding * c.s);
@@ -435,40 +445,29 @@ namespace
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
         c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
-        Pill(c, 120, 58, 8, 14, 4, pad.state(PB_Back));
-        Pill(c, 272, 58, 8, 14, 4, pad.state(PB_Start));
+        int share = pad.state(PB_Back), options = pad.state(PB_Start);
+        c.dl->AddRectFilled(c.p(120, 58), c.p(128, 72), FillCol(share), 4 * c.s);
+        c.dl->AddRectFilled(c.p(272, 58), c.p(280, 72), FillCol(options), 4 * c.s);
+        FontButton(c, 124, 65, 14, share, CF_PS_SHARE);
+        FontButton(c, 276, 65, 14, options, CF_PS_OPTIONS);
         Dpad(c, 92, 100, 7, 18, pad);
 
-        const float sp = 21, r = 10, k = r * 0.45f;
-        struct { float x, y; PadButton b; } face[] = {
-            { 308, 100 - sp, PB_Y }, { 308 - sp, 100, PB_X }, { 308 + sp, 100, PB_B }, { 308, 100 + sp, PB_A },
+        const float sp = 21, r = 10;
+        struct { float x, y; PadButton b; const char* ch; } face[] = {
+            { 308, 100 - sp, PB_Y, CF_PS_TRIANGLE }, { 308 - sp, 100, PB_X, CF_PS_SQUARE },
+            { 308 + sp, 100, PB_B, CF_PS_CIRCLE }, { 308, 100 + sp, PB_A, CF_PS_CROSS },
         };
         for (const auto& f : face)
         {
             int on = pad.state(f.b);
-            Round(c, f.x, f.y, r, on);
-            ImU32 col = TextCol(on);
-            float th = 1.5f * ImMax(c.s, 0.5f);
-            switch (f.b)
-            {
-            case PB_Y:
-                c.dl->AddTriangle(c.p(f.x, f.y - k), c.p(f.x + k, f.y + k * 0.8f), c.p(f.x - k, f.y + k * 0.8f), col, th);
-                break;
-            case PB_X:
-                c.dl->AddRect(c.p(f.x - k, f.y - k), c.p(f.x + k, f.y + k), col, 0.f, th);
-                break;
-            case PB_B:
-                c.dl->AddCircle(c.p(f.x, f.y), k * c.s, col, 0, th);
-                break;
-            default:
-                c.dl->AddLine(c.p(f.x - k, f.y - k), c.p(f.x + k, f.y + k), col, th);
-                c.dl->AddLine(c.p(f.x + k, f.y - k), c.p(f.x - k, f.y + k), col, th);
-                break;
-            }
+            c.dl->AddCircleFilled(c.p(f.x, f.y), r * c.s, FillCol(on));
+            FontButton(c, f.x, f.y, r * 2, on, f.ch);
         }
         Stick(c, 152, 138, 22, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
         Stick(c, 248, 138, 22, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
-        Round(c, 200, 122, 7, pad.state(PB_Guide));
+        int home = pad.state(PB_Guide);
+        c.dl->AddCircleFilled(c.p(200, 122), 9 * c.s, FillCol(home));
+        FontButton(c, 200, 122, 18, home, CF_PS_HOME);
     }
 
     void DrawPad(bool playstation, const PadState& pad, float width)
