@@ -15,6 +15,14 @@
 #include <string>
 #include <vector>
 
+// Raw sensor value to deg/s or g: (raw - bias) * scale
+struct MotionCalibration
+{
+    float gyroBias[3]{}, gyroScale[3] = { 1 / 16.f, 1 / 16.f, 1 / 16.f };
+    float accelBias[3]{}, accelScale[3] = { 1 / 8192.f, 1 / 8192.f, 1 / 8192.f };
+    bool fromPad = false;
+};
+
 struct HIDDevice
 {
     std::string Path;
@@ -29,6 +37,7 @@ struct HIDDevice
     GD::PadState Pad;
     std::string Kind;
     std::string Info;
+    MotionCalibration Calibration;
 };
 
 static std::vector<std::unique_ptr<HIDDevice>> s_Devices;
@@ -77,15 +86,62 @@ static void ParseCommon(GD::PadState& pad, const uint8_t* sticks, uint8_t face, 
     pad.avail = (1u << GD::PB_Paddle1) - 1 | 1u << GD::PB_Touchpad;
 }
 
-// Gyro then accelerometer, int16 little endian. ponytail: nominal scale, the per-pad calibration feature report is not applied
-static void ParseMotion(GD::PadState& pad, const uint8_t* m)
+static int16_t S16(const uint8_t* p) { return (int16_t)(p[0] | p[1] << 8); }
+
+// Gyro then accelerometer, int16 little endian
+static void ParseMotion(GD::PadState& pad, const uint8_t* m, const MotionCalibration& cal)
 {
     pad.hasMotion = true;
     for (int i = 0; i < 3; ++i)
     {
-        pad.gyro[i] = (int16_t)(m[i * 2] | m[i * 2 + 1] << 8) / 16.f;
-        pad.accel[i] = (int16_t)(m[6 + i * 2] | m[7 + i * 2] << 8) / 8192.f;
+        pad.gyro[i] = (S16(m + i * 2) - cal.gyroBias[i]) * cal.gyroScale[i];
+        pad.accel[i] = (S16(m + 6 + i * 2) - cal.accelBias[i]) * cal.accelScale[i];
     }
+}
+
+// Feature report 0x02 (DS4 USB) or 0x05 (DS4 Bluetooth, DualSense), decoded like Linux hid-playstation
+static void ReadCalibration(HIDDevice& dev, USHORT featureLength)
+{
+    bool ds4usb = !dev.DualSense && dev.ReportLength == 64;
+    std::vector<uint8_t> buf(std::max<USHORT>(featureLength, 41));
+    buf[0] = ds4usb ? 0x02 : 0x05;
+    if (!HidD_GetFeature(dev.Handle, buf.data(), (ULONG)buf.size()))
+    {
+        GD_Log("HID: no motion calibration (feature report 0x%02X, error %lu), using nominal scales\n", buf[0], GetLastError());
+        return;
+    }
+    const uint8_t* b = buf.data() + 1;
+    int bias[3] = { S16(b), S16(b + 2), S16(b + 4) };
+    int plus[3], minus[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        // DS4 over Bluetooth pairs plus/minus per axis, the others list all plus then all minus
+        bool paired = !dev.DualSense && !ds4usb;
+        plus[i] = S16(b + 6 + (paired ? i * 4 : i * 2));
+        minus[i] = S16(b + 6 + (paired ? i * 4 + 2 : 6 + i * 2));
+    }
+    int speed2x = S16(b + 18) + S16(b + 20);
+
+    MotionCalibration cal;
+    for (int i = 0; i < 3; ++i)
+    {
+        // The firmware already removes the gyro bias, so only the sensitivity is applied
+        int range = std::abs(plus[i] - bias[i]) + std::abs(minus[i] - bias[i]);
+        int accPlus = S16(b + 22 + i * 4), accMinus = S16(b + 24 + i * 4);
+        int range2g = accPlus - accMinus;
+        if (!range || !range2g || !speed2x)
+        {
+            GD_Log("HID: motion calibration has zero ranges, using nominal scales\n");
+            return;
+        }
+        cal.gyroScale[i] = (float)speed2x / range;
+        cal.accelBias[i] = accPlus - range2g / 2.f;
+        cal.accelScale[i] = 2.f / range2g;
+    }
+    cal.fromPad = true;
+    dev.Calibration = cal;
+    GD_Log("HID: motion calibration read, gyro %.2f %.2f %.2f counts per deg/s, accel %.0f %.0f %.0f counts per g\n",
+        1 / cal.gyroScale[0], 1 / cal.gyroScale[1], 1 / cal.gyroScale[2], 1 / cal.accelScale[0], 1 / cal.accelScale[1], 1 / cal.accelScale[2]);
 }
 
 // Each touch: bit 7 of the first byte clear while the finger is down, then 12 bit X and Y
@@ -114,7 +170,7 @@ static void Parse(HIDDevice& dev)
     {
         dev.Kind = "DS4 USB report 0x01";
         ParseCommon(dev.Pad, r + 1, r[5], r[6], r[7], r[8], r[9]);
-        ParseMotion(dev.Pad, r + 13);
+        ParseMotion(dev.Pad, r + 13, dev.Calibration);
         ParseTouch(dev.Pad, r + 35, 1920.f, 942.f);
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[30] & 0x0f) * 10, 100), r[30] & 0x10 ? ", cable" : "");
     }
@@ -123,7 +179,7 @@ static void Parse(HIDDevice& dev)
         dev.Kind = "DS4 Bluetooth report 0x11";
         r += 2;
         ParseCommon(dev.Pad, r + 1, r[5], r[6], r[7], r[8], r[9]);
-        ParseMotion(dev.Pad, r + 13);
+        ParseMotion(dev.Pad, r + 13, dev.Calibration);
         ParseTouch(dev.Pad, r + 35, 1920.f, 942.f);
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[30] & 0x0f) * 10, 100), r[30] & 0x10 ? ", cable" : "");
     }
@@ -133,7 +189,7 @@ static void Parse(HIDDevice& dev)
         if (r[0] == 0x31)
             ++r;
         ParseCommon(dev.Pad, r + 1, r[8], r[9], r[10], r[5], r[6]);
-        ParseMotion(dev.Pad, r + 16);
+        ParseMotion(dev.Pad, r + 16, dev.Calibration);
         ParseTouch(dev.Pad, r + 33, 1920.f, 1080.f);
         static const char* charge[] = { "", ", charging", ", full" };
         StringCchPrintfA(info, _countof(info), "Battery %d%%%s", std::min((r[53] & 0x0f) * 10, 100), charge[std::min(r[53] >> 4, 2)]);
@@ -202,6 +258,7 @@ static void Open(const char* path)
     dev->Overlapped.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     dev->Kind = "Waiting for a report";
     GD_Log("HID: %s %04X:%04X, %u byte reports\n", GetDeviceType(dev->Vid, dev->Pid).c_str(), dev->Vid, dev->Pid, dev->ReportLength);
+    ReadCalibration(*dev, caps.FeatureReportByteLength);
     s_Devices.push_back(std::move(dev));
 }
 
@@ -325,6 +382,7 @@ void GD::HID::RenderFrame()
         }
         if (dev.Pad.hasMotion)
         {
+            ImGui::TextUnformatted(dev.Calibration.fromPad ? "Motion calibrated from the pad" : "Motion uses nominal scales");
             ImGui::Text("Gyro  %+8.1f %+8.1f %+8.1f deg/s", dev.Pad.gyro[0], dev.Pad.gyro[1], dev.Pad.gyro[2]);
             ImGui::Text("Accel %+8.2f %+8.2f %+8.2f g", dev.Pad.accel[0], dev.Pad.accel[1], dev.Pad.accel[2]);
         }
