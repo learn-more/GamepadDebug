@@ -593,6 +593,64 @@ namespace
         return text;
     }
 
+    // Bar filled from the centre towards value / range, with the value written on it
+    void SignedBar(float value, float range, const char* fmt, float width)
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 a = ImGui::GetCursorScreenPos();
+        ImVec2 b(a.x + width, a.y + ImGui::GetFrameHeight());
+        float mid = (float)(int)((a.x + b.x) / 2);
+        float end = mid + ImClamp(value / range, -1.f, 1.f) * (b.x - a.x) / 2;
+        dl->AddRectFilled(a, b, kBtnFill, ImGui::GetStyle().FrameRounding);     // cards already use FrameBg
+        dl->AddRectFilled(ImVec2(ImMin(mid, end), a.y), ImVec2(ImMax(mid, end), b.y), ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+        dl->AddLine(ImVec2(mid, a.y), ImVec2(mid, b.y), kBodyLine);
+        char text[32];
+        snprintf(text, sizeof(text), fmt, value);
+        ImVec2 ts = ImGui::CalcTextSize(text);
+        ImVec2 tp((float)(int)(mid - ts.x / 2), (float)(int)(a.y + (b.y - a.y - ts.y) / 2));
+        dl->AddText(tp + ImVec2(1, 1), IM_COL32(0, 0, 0, 220), text);     // shadow, readable over the fill
+        dl->AddText(tp, ImGui::GetColorU32(ImGuiCol_Text), text);
+        ImGui::Dummy(ImVec2(width, b.y - a.y));
+    }
+
+    // Gyro and accelerometer as signed bars per axis, plus a level showing where gravity points
+    void MotionView(const PadState& p)
+    {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        float labelW = ImGui::CalcTextSize("Accel").x + style.ItemSpacing.x;
+        float level = ImGui::GetFrameHeight() * 2 + style.ItemSpacing.y;
+        float barW = ImMax((ImMin(ImGui::GetContentRegionAvail().x, 360.f) - labelW - style.ItemSpacing.x * 2) / 3, 30.f);
+
+        const char* names[] = { "Gyro", "Accel" };
+        for (int row = 0; row < 2; ++row)
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", names[row]);
+            for (int i = 0; i < 3; ++i)
+            {
+                ImGui::SameLine(i ? 0.f : labelW);
+                if (row == 0)
+                    SignedBar(p.gyro[i], 360.f, "%+.0f", barW);     // deg/s
+                else
+                    SignedBar(p.accel[i], 2.f, "%+.2f", barW);      // g
+            }
+        }
+
+        // Flat pad: gravity along Y, dot in the middle; tilting moves it along X and Z
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Tilt");
+        ImGui::SameLine(labelW);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 o = ImGui::GetCursorScreenPos();
+        float r = level / 2;
+        ImVec2 c(o.x + r, o.y + r);
+        dl->AddCircleFilled(c, r, kBtnFill);
+        dl->AddCircle(c, r * 0.5f, kBodyLine);
+        float x = ImClamp(p.accel[0], -1.f, 1.f), z = ImClamp(p.accel[2], -1.f, 1.f);
+        dl->AddCircleFilled(ImVec2(c.x + x * (r - 4), c.y + z * (r - 4)), 4.f, ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+        ImGui::Dummy(ImVec2(level, level));
+    }
+
     // column: one value per line, for the stats beside the drawing
     void PadStats(const PadSource& src, bool playstation, bool column)
     {
@@ -610,10 +668,7 @@ namespace
             ImGui::TextDisabled("%s", src.info.c_str());
         }
         if (p.hasMotion)
-        {
-            ImGui::TextDisabled("Gyro"); ImGui::SameLine(); ImGui::Text("%+6.0f %+6.0f %+6.0f", p.gyro[0], p.gyro[1], p.gyro[2]);
-            ImGui::TextDisabled("Accel"); ImGui::SameLine(); ImGui::Text("%+.2f %+.2f %+.2f", p.accel[0], p.accel[1], p.accel[2]);
-        }
+            MotionView(p);
         if (p.hasTouch)
         {
             ImGui::TextDisabled("Touch");
