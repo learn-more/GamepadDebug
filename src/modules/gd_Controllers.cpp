@@ -274,10 +274,19 @@ namespace
         float line(bool on) const { return (on ? 2.5f : 1.5f) * ImMax(s, 0.5f); }
     };
 
+    // Centre one glyph on its ink, not its advance and line height
+    void Glyph(ImDrawList* dl, ImFont* font, float size, ImVec2 center, ImU32 col, const char* text)
+    {
+        const ImFontGlyph* g = font->GetFontBaked(size)->FindGlyph((ImWchar)(unsigned char)text[0]);
+        dl->AddText(font, size, ImVec2(center.x - (g->X0 + g->X1) / 2, center.y - (g->Y0 + g->Y1) / 2), col, text, text + 1);
+    }
+
     void Label(const Canvas& c, float x, float y, const char* text, ImU32 col, float align = 0.5f)
     {
         ImFont* font = ImGui::GetFont();
         float size = ImMax(11.f, 16.f * c.s);
+        if (text[1] == 0 && align == 0.5f)
+            return Glyph(c.dl, font, size, c.p(x, y), col, text);
         ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
         ImVec2 pos = c.p(x, y);
         c.dl->AddText(font, size, ImVec2(pos.x - ts.x * align, pos.y - ts.y * 0.5f), col, text);
@@ -381,11 +390,7 @@ namespace
         Round(c, 200, 72, 13, guide);
         if (c.s > 0.5f)
         {
-            ImFont* cf = ImGui::GetIO().Fonts->Fonts[1];
-            float size = 20.f * c.s;
-            ImVec2 ts = cf->CalcTextSizeA(size, FLT_MAX, 0.f, CF_ICON_XBOX);
-            ImVec2 pos = c.p(200, 72);
-            c.dl->AddText(cf, size, ImVec2(pos.x - ts.x / 2, pos.y - ts.y / 2), TextCol(guide), CF_ICON_XBOX);
+            Glyph(c.dl, ImGui::GetIO().Fonts->Fonts[1], 20.f * c.s, c.p(200, 72), TextCol(guide), CF_ICON_XBOX);
         }
         Pill(c, 163, 99, 16, 10, 5, pad.state(PB_Back));
         Pill(c, 221, 99, 16, 10, 5, pad.state(PB_Start));
