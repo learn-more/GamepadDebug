@@ -43,6 +43,7 @@ static Backend s_Backends[] = {
 
 static bool s_PerBackend = false;
 static float s_ControllersHeight = 0.f;     // last frame's, the log gets the rest
+static float s_TopFraction = -1.f;          // share of the height above the log once the split is dragged; until then 60% and shrink to fit
 
 static void SetBackendEnabled(Backend& backend, bool enabled)
 {
@@ -148,7 +149,9 @@ void GD_Frame()
     auto pos = viewport->WorkPos;
     auto split_height = viewport->WorkSize;
     // A collapsed log keeps only its title bar
-    split_height.y = GD_LogCollapsed() ? split_height.y - ImGui::GetFrameHeight() : split_height.y * .6f;
+    split_height.y = GD_LogCollapsed() ? split_height.y - ImGui::GetFrameHeight() : (float)(int)(split_height.y * (s_TopFraction < 0 ? .6f : s_TopFraction));
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float logMin = ImGui::GetFrameHeight() * 2 + ImGui::GetTextLineHeightWithSpacing() * 4 + style.WindowPadding.y * 2 + style.ItemSpacing.y;
 
     int enabledCount = 0;
     for (const auto& backend : s_Backends)
@@ -163,11 +166,7 @@ void GD_Frame()
         // Pads are sized to fit maxHeight; expanded content may push the log down to its title, buttons and a few lines
         float maxHeight = split_height.y;
         if (!GD_LogCollapsed() && s_ControllersHeight > 0.f)
-        {
-            const ImGuiStyle& style = ImGui::GetStyle();
-            float logMin = ImGui::GetFrameHeight() * 2 + ImGui::GetTextLineHeightWithSpacing() * 4 + style.WindowPadding.y * 2 + style.ItemSpacing.y;
-            split_height.y = std::min(viewport->WorkSize.y - logMin, s_ControllersHeight);
-        }
+            split_height.y = std::min(viewport->WorkSize.y - logMin, s_TopFraction < 0 ? s_ControllersHeight : std::max(split_height.y, s_ControllersHeight));
         ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
         ImGui::SetNextWindowSize(split_height, ImGuiCond_Always);
         s_ControllersHeight = GD::Controllers::RenderFrame(sources, maxHeight);
@@ -199,10 +198,33 @@ void GD_Frame()
     }
 
     pos.y += split_height.y;
+    float top = split_height.y;
     split_height.y = viewport->WorkSize.y - split_height.y;
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(split_height, ImGuiCond_Always);
     GD_FrameLogger();
+
+    if (top > 0 && !GD_LogCollapsed())
+    {
+        // Drag handle over the seam, last so it is on top of both
+        const float grab = 6.f;
+        ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y - grab / 2), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, grab), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+        ImGui::Begin("##LogSplit", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleVar(2);
+        ImGui::InvisibleButton("split", ImVec2(viewport->WorkSize.x, grab));
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        if (ImGui::IsItemActive())
+        {
+            float minFraction = ImGui::GetFrameHeight() * 3 / viewport->WorkSize.y;
+            float maxFraction = 1.f - logMin / viewport->WorkSize.y;
+            s_TopFraction = std::clamp((ImGui::GetIO().MousePos.y - viewport->WorkPos.y) / viewport->WorkSize.y, minFraction, std::max(minFraction, maxFraction));
+        }
+        ImGui::End();
+    }
 }
 
 void GD_Init()
