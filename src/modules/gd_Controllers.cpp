@@ -311,18 +311,19 @@ namespace
     void FontGlyph(const Canvas& c, int fontIndex, float x, float y, float h, int st, const char* ch)
     {
         ImFont* font = ImGui::GetIO().Fonts->Fonts[fontIndex];
-        const ImFontGlyph* g = font->GetFontBaked(32.f)->FindGlyph((ImWchar)ch[0]);
-        float size = 32.f * h * c.s / ImMax(g->Y1 - g->Y0, 1.f);
+        // Glyph boxes round out to whole pixels; measure big so that error is tiny
+        const ImFontGlyph* g = font->GetFontBaked(128.f)->FindGlyph((ImWchar)ch[0]);
+        float size = 128.f * h * c.s / ImMax(g->Y1 - g->Y0, 1.f);
         Glyph(c.dl, font, size, c.p(x, y), TextCol(st), ch);
     }
 
-    // Pressed: a thick ring over the glyph's thin one
+    // Pressed: a thick ring centred on the glyph's thin one
     void FontRound(const Canvas& c, int fontIndex, float x, float y, float r, int st, const char* ch)
     {
         c.dl->AddCircleFilled(c.p(x, y), r * c.s, FillCol(st));
         FontGlyph(c, fontIndex, x, y, r * 2, st, ch);
         if (st == 1)
-            c.dl->AddCircle(c.p(x, y), r * c.s - c.line(true) / 2, kWhite, 0, c.line(true));
+            c.dl->AddCircle(c.p(x, y), r * c.s, kWhite, 0, c.line(true));
     }
 
     void FontPill(const Canvas& c, int fontIndex, float x, float y, float w, float h, int st, const char* ch)
@@ -331,10 +332,7 @@ namespace
         c.dl->AddRectFilled(c.p(x, y), c.p(x + w, y + h), FillCol(st), rounding);
         FontGlyph(c, fontIndex, x + w / 2, y + h / 2, h, st, ch);
         if (st == 1)
-        {
-            float in = c.line(true) / 2;
-            c.dl->AddRect(c.p(x, y) + ImVec2(in, in), c.p(x + w, y + h) - ImVec2(in, in), kWhite, rounding, c.line(true));
-        }
+            c.dl->AddRect(c.p(x, y), c.p(x + w, y + h), kWhite, rounding, c.line(true));
     }
 
     void Pill(const Canvas& c, float x, float y, float w, float h, float rounding, int st, const char* label = nullptr)
