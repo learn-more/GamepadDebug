@@ -11,6 +11,7 @@
 #include "modules/gd_XInput.h"
 #include "modules/gd_DInput.h"
 #include "modules/gd_WinMM.h"
+#include "modules/gd_HID.h"
 #include "modules/gd_Controllers.h"
 #include "fonts/sourcecodepro.h"
 #include "fonts/cf_xbox_one.h"
@@ -37,6 +38,7 @@ static Backend s_Backends[] = {
     GD_BACKEND(XInput, "XInput"),
     GD_BACKEND(DInput, "DInput"),
     GD_BACKEND(WinMM, "WinMM"),
+    GD_BACKEND(HID, "HID"),
 };
 
 static bool s_PerBackend = false;
@@ -59,7 +61,7 @@ static void SetBackendEnabled(Backend& backend, bool enabled)
     GD_Log("%s backend %s\n", backend.name, enabled ? "enabled" : "disabled");
 }
 
-// --backends=xinput,dinput,winmm selects the initially enabled backends
+// --backends=xinput,dinput,winmm,hid selects the initially enabled backends
 static void ParseCommandLine()
 {
     const char prefix[] = "--backends=";

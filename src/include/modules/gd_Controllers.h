@@ -43,6 +43,9 @@ namespace GD
         float axes[PA_Count]{};
         uint32_t avail = ~0u;           // controls this source reports
         uint8_t availAxes = 0xFF;
+        bool hasTouch = false;          // touchpad fingers reported
+        uint8_t touchDown = 0;          // bit per finger
+        float touch[2][2]{};            // 0..1 across the touchpad
         bool pressed(PadButton b) const { return (buttons >> b) & 1; }
         int state(PadButton b) const { return (avail >> b) & 1 ? pressed(b) : 2; }   // 0 up, 1 down, 2 not reported
         bool hasAxis(PadAxis a) const { return (availAxes >> a) & 1; }

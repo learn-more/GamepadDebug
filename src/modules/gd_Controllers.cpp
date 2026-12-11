@@ -479,6 +479,9 @@ namespace
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
         c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
+        for (int i = 0; i < 2; ++i)
+            if (pad.touchDown & (1 << i))
+                c.dl->AddCircleFilled(c.p(154 + pad.touch[i][0] * 92, 54 + pad.touch[i][1] * 42), 4.f * c.s, kWhite);
         FontPill(c, 2, 120, 58, 8, 14, pad.state(PB_Back), CF_PS_SHARE);
         FontPill(c, 2, 272, 58, 8, 14, pad.state(PB_Start), CF_PS_OPTIONS);
         FontDpad(c, 2, 92, 100, 38, pad, "SWXADQEZC");
@@ -605,6 +608,18 @@ namespace
         {
             next();
             ImGui::TextDisabled("%s", src.info.c_str());
+        }
+        if (p.hasTouch)
+        {
+            ImGui::TextDisabled("Touch");
+            for (int i = 0; i < 2; ++i)
+            {
+                ImGui::SameLine();
+                if (p.touchDown & (1 << i))
+                    ImGui::Text("%.2f, %.2f", p.touch[i][0], p.touch[i][1]);
+                else
+                    ImGui::TextDisabled("up");
+            }
         }
     }
 }
