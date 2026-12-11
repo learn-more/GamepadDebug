@@ -278,7 +278,8 @@ namespace
     void Glyph(ImDrawList* dl, ImFont* font, float size, ImVec2 center, ImU32 col, const char* text)
     {
         const ImFontGlyph* g = font->GetFontBaked(size)->FindGlyph((ImWchar)(unsigned char)text[0]);
-        dl->AddText(font, size, ImVec2(center.x - (g->X0 + g->X1) / 2, center.y - (g->Y0 + g->Y1) / 2), col, text, text + 1);
+        // + 0.5: AddText truncates the position, round it instead
+        dl->AddText(font, size, ImVec2(center.x - (g->X0 + g->X1) / 2 + 0.5f, center.y - (g->Y0 + g->Y1) / 2 + 0.5f), col, text, text + 1);
     }
 
     void Label(const Canvas& c, float x, float y, const char* text, ImU32 col, float align = 0.5f)
@@ -650,15 +651,36 @@ void GD::Controllers::RenderFrame(std::vector<PadSource>& sources)
 
     const ImGuiStyle& style = ImGui::GetStyle();
     float avail = ImGui::GetContentRegionAvail().x;
-    float minWidth = s_Compact ? 300.f : 380.f;
-    int columns = ImMax(1, (int)((avail + style.ItemSpacing.x) / (minWidth + style.ItemSpacing.x)));
-    float width = (float)(int)((avail - style.ItemSpacing.x * (columns - 1)) / columns);
-
-    // Size the drawing so a row of cards fits the window height
-    int rows = ((int)cards.size() + columns - 1) / columns;
-    float rowHeight = (ImGui::GetContentRegionAvail().y - style.ItemSpacing.y * (rows - 1)) / ImMax(rows, 1);
+    float availY = ImGui::GetContentRegionAvail().y;
     float textLines = ImGui::GetTextLineHeightWithSpacing() * 5 + ImGui::GetFrameHeightWithSpacing() * 2 + style.FramePadding.y * 2;
-    float maxDrawWidth = ImMax(140.f, (rowHeight - textLines) * 400.f / 262.f);
+    int cardCount = ImMax((int)cards.size(), 1);
+
+    // Pick the column count that gives the largest drawing within the window
+    int columns = 1;
+    float width = avail, maxDrawWidth = 140.f;
+    if (s_Compact)
+    {
+        columns = ImClamp((int)((avail + style.ItemSpacing.x) / (300.f + style.ItemSpacing.x)), 1, cardCount);
+        width = (float)(int)((avail - style.ItemSpacing.x * (columns - 1)) / columns);
+    }
+    else
+    {
+        float best = -1.f;
+        for (int cols = 1; cols <= cardCount; ++cols)
+        {
+            int rows = (cardCount + cols - 1) / cols;
+            float w = (float)(int)((avail - style.ItemSpacing.x * (cols - 1)) / cols);
+            float rowHeight = (availY - style.ItemSpacing.y * (rows - 1)) / rows;
+            float draw = ImMin(w - style.FramePadding.x * 2, (rowHeight - textLines) * 400.f / 262.f);
+            if (draw > best + 1.f)
+            {
+                best = draw;
+                columns = cols;
+                width = w;
+            }
+        }
+        maxDrawWidth = ImMax(140.f, best);
+    }
 
     for (size_t ci = 0; ci < cards.size(); ++ci)
     {
