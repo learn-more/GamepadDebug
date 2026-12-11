@@ -264,12 +264,17 @@ namespace
     ImU32 LineCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kBtnLine; }
     ImU32 TextCol(int st) { return st == 1 ? kWhite : st == 2 ? kNA : kDim; }
 
-        struct Canvas
+        // Buttons are laid out in a 400 x 212 space; the bodies are squeezed so only x 40..360 is drawn
+    const float kPadLeft = 40.f;
+    const float kPadWidth = 320.f;
+    const float kPadHeight = 214.f;
+
+    struct Canvas
     {
         ImDrawList* dl;
         ImVec2 o;
         float s;
-        ImVec2 p(float x, float y) const { return ImVec2(o.x + x * s, o.y + y * s); }
+        ImVec2 p(float x, float y) const { return ImVec2(o.x + (x - kPadLeft) * s, o.y + y * s); }
         float line(bool on) const { return (on ? 2.5f : 1.5f) * ImMax(s, 0.5f); }
     };
 
@@ -320,14 +325,15 @@ namespace
             Label(c, labelLeft ? x - 6 : x + w + 6, y + h / 2, label, na ? kNA : kDim, labelLeft ? 1.f : 0.f, 13.f);
     }
 
-    // pts: start point, then (control, control, end) triples
-    void Body(const Canvas& c, const float* pts, int count)
+    // pts: start point, then (control, control, end) triples; narrow squeezes x towards the centre
+    void Body(const Canvas& c, const float* pts, int count, float narrow)
     {
+        auto q = [&](int i) { return c.p(200.f + (pts[i] - 200.f) * narrow, pts[i + 1]); };
         for (int pass = 0; pass < 2; ++pass)
         {
-            c.dl->PathLineTo(c.p(pts[0], pts[1]));
+            c.dl->PathLineTo(q(0));
             for (int i = 2; i + 5 < count; i += 6)
-                c.dl->PathBezierCubicCurveTo(c.p(pts[i], pts[i + 1]), c.p(pts[i + 2], pts[i + 3]), c.p(pts[i + 4], pts[i + 5]));
+                c.dl->PathBezierCubicCurveTo(q(i), q(i + 2), q(i + 4));
             c.dl->_Path.pop_back();     // last point repeats the first
             if (pass == 0)
                 c.dl->PathFillConcave(kBodyFill);
@@ -367,8 +373,6 @@ namespace
         }
     }
 
-    // Design space is 400 x 212: shoulders sit on the body, grips stop below the sticks
-    const float kPadHeight = 214.f;
     const float kXboxBody[] = {
         200, 44,
         240, 44, 270, 32, 310, 36,      // top dips between the bumpers
@@ -400,11 +404,11 @@ namespace
 
     void DrawXbox(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 70, 4, 70, 9, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 260, 4, 70, 9, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 74, 18, 62, 13, 6.5f, pad.state(PB_LeftShoulder), "LB");
-        Pill(c, 264, 18, 62, 13, 6.5f, pad.state(PB_RightShoulder), "RB");
-        Body(c, kXboxBody, IM_ARRAYSIZE(kXboxBody));
+        TriggerBar(c, 100, 4, 56, 9, pad.axes[PA_LeftTrigger], "LT", true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 244, 4, 56, 9, pad.axes[PA_RightTrigger], "RT", false, !pad.hasAxis(PA_RightTrigger));
+        Pill(c, 100, 18, 56, 13, 6.5f, pad.state(PB_LeftShoulder), "LB");
+        Pill(c, 244, 18, 56, 13, 6.5f, pad.state(PB_RightShoulder), "RB");
+        Body(c, kXboxBody, IM_ARRAYSIZE(kXboxBody), 0.75f);
         Stick(c, 110, 96, 24, pad.axes[PA_LeftX], pad.axes[PA_LeftY], pad.state(PB_LeftStick), !pad.hasAxis(PA_LeftX));
         Stick(c, 250, 132, 24, pad.axes[PA_RightX], pad.axes[PA_RightY], pad.state(PB_RightStick), !pad.hasAxis(PA_RightX));
         Dpad(c, 152, 132, 7, 18, pad);
@@ -423,11 +427,11 @@ namespace
 
     void DrawPlayStation(const Canvas& c, const PadState& pad)
     {
-        TriggerBar(c, 56, 4, 70, 9, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
-        TriggerBar(c, 274, 4, 70, 9, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
-        Pill(c, 60, 20, 62, 13, 5, pad.state(PB_LeftShoulder), "L1");
-        Pill(c, 278, 20, 62, 13, 5, pad.state(PB_RightShoulder), "R1");
-        Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody));
+        TriggerBar(c, 92, 4, 56, 9, pad.axes[PA_LeftTrigger], "L2", true, !pad.hasAxis(PA_LeftTrigger));
+        TriggerBar(c, 252, 4, 56, 9, pad.axes[PA_RightTrigger], "R2", false, !pad.hasAxis(PA_RightTrigger));
+        Pill(c, 92, 20, 56, 13, 5, pad.state(PB_LeftShoulder), "L1");
+        Pill(c, 252, 20, 56, 13, 5, pad.state(PB_RightShoulder), "R1");
+        Body(c, kPlayStationBody, IM_ARRAYSIZE(kPlayStationBody), 0.8f);
 
         Pill(c, 150, 50, 100, 50, 6, pad.state(PB_Touchpad));
         c.dl->AddRectFilled(c.p(162, 50), c.p(238, 53), kLightBar, 1.5f * c.s);
@@ -469,7 +473,7 @@ namespace
 
     void DrawPad(bool playstation, const PadState& pad, float width)
     {
-        Canvas c{ ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), width / 400.f };
+        Canvas c{ ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), width / kPadWidth };
         if (playstation)
             DrawPlayStation(c, pad);
         else
@@ -680,7 +684,7 @@ float GD::Controllers::RenderFrame(std::vector<PadSource>& sources, float maxHei
     float header = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + style.FramePadding.y * 2 + style.ItemSpacing.y;
     float below = ImGui::GetTextLineHeightWithSpacing() * 4;   // stats, raw input, a note
     const float sideMin = 240.f;                                // stats column beside the drawing
-    const float aspect = 400.f / kPadHeight;
+    const float aspect = kPadWidth / kPadHeight;
     int cardCount = ImMax((int)cards.size(), 1);
 
     // Pick the column count and stats placement that give the largest drawing within the window
