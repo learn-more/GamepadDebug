@@ -13,6 +13,12 @@ using std::unique_lock;
 static mutex s_Mutex;
 static ImGuiTextBuffer s_Buf;
 static ImVector<int> s_LineOffsets;
+static bool s_Collapsed = false;
+
+bool GD_LogCollapsed()
+{
+    return s_Collapsed;
+}
 
 void GD_Log(const char* fmt, ...)
 {
@@ -49,7 +55,15 @@ static void Clear()
 
 void GD_FrameLogger()
 {
-    ImGui::Begin("Log output", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBgActive));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgCollapsed, ImGui::GetStyleColorVec4(ImGuiCol_TitleBgActive));
+    s_Collapsed = !ImGui::Begin("Log output", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::PopStyleColor(2);
+    if (s_Collapsed)
+    {
+        ImGui::End();
+        return;
+    }
     bool clear = ImGui::Button("Clear");
     ImGui::SameLine();
     bool copy = ImGui::Button("Copy");

@@ -142,7 +142,8 @@ void GD_Frame()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     auto pos = viewport->WorkPos;
     auto split_height = viewport->WorkSize;
-    split_height.y *= .6f;
+    // A collapsed log keeps only its title bar
+    split_height.y = GD_LogCollapsed() ? split_height.y - ImGui::GetFrameHeight() : split_height.y * .6f;
 
     int enabledCount = 0;
     for (const auto& backend : s_Backends)
